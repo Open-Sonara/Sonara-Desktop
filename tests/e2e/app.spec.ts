@@ -271,6 +271,27 @@ test("Settings: account settings save to the server, this computer's apply at on
   }
 });
 
+test("plays on the speakers chosen in Settings", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    const outputs = await window.evaluate(async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audiooutput" && d.deviceId && !["default", "communications"].includes(d.deviceId) && d.label).map((d) => d.deviceId));
+    test.skip(outputs.length === 0, "This machine has no audio outputs to choose from.");
+    await window.goto("sonara-app://app/#/settings");
+    await window.getByRole("main").getByRole("combobox", { name: "Speakers" }).selectOption(outputs[0]!);
+    await window.goto("sonara-app://app/#/album/22222222-2222-4222-8222-222222222222");
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await expect.poll(() => window.evaluate(() => [...document.querySelectorAll("audio")].map((a) => (a as HTMLAudioElement & { sinkId: string }).sinkId))).toEqual([outputs[0], outputs[0]]);
+    // The same choice is in the Connect menu.
+    await window.getByRole("button", { name: "Connect to a device" }).click();
+    await expect(window.getByRole("dialog").getByRole("combobox", { name: "Speakers" })).toHaveValue(outputs[0]!);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("signing out forgets the session", async () => {
   const server = await startFakeSonara();
   const { app, window, userData } = await launchApp();

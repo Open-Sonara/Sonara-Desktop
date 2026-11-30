@@ -12,6 +12,7 @@ import { useLoadedAppState } from "@/desktop/app-state";
 import { useDownloads } from "@/features/offline/use-offline";
 import { useAppPrefs } from "@/features/settings/app-prefs";
 import { Equalizer, Select } from "@/features/sound/equalizer";
+import { OutputSelect, useAudioOutputs } from "@/features/sound/output-select";
 import { videoPrefsKey } from "@/features/video/open-video";
 import { meApi, videosApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
@@ -244,10 +245,21 @@ function AudioQualitySection() {
   );
 }
 
+function SpeakersRow() {
+  const outputs = useAudioOutputs();
+  if (outputs.length === 0) return null;
+  return (
+    <Row label="Speakers" description="Where this computer plays. Also in the Connect menu; kept on this computer.">
+      <OutputSelect className="w-60" />
+    </Row>
+  );
+}
+
 function PlaybackSection() {
   const { prefs, update, ready } = usePlaybackPrefs();
   return (
-    <Section title="Playback" description="Saved to your account, so they follow you to Sonara’s other players.">
+    <Section title="Playback" description="Saved to your account, so they follow you to Sonara’s other players (except the speakers).">
+      <SpeakersRow />
       <ToggleRow label="Autoplay" description="When your music ends, similar music keeps playing." checked={prefs.autoplay} disabled={!ready} onChange={(autoplay) => update({ autoplay })} />
       <SliderRow
         label="Crossfade songs"

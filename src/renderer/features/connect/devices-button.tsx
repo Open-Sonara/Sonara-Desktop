@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { transferPlayback } from "@/components/connect/connect-bridge";
 import { useRemoteDevice } from "@/components/connect/use-remote";
 import { IconButton } from "@/components/ui";
+import { OutputSelect } from "@/features/sound/output-select";
 import { errorMessage } from "@/lib/api/errors";
 import type { Device, DeviceType } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -117,6 +118,11 @@ export function DevicesButton() {
               pending={transfer.isPending && transfer.variables?.id === deviceId}
               onSelect={remote && connected && self ? () => transfer.mutate(self) : undefined}
             />
+            {!remote && (
+              <li className="pb-1.5 pl-11 pr-2.5">
+                <OutputSelect className="h-8 w-full text-[13px]" />
+              </li>
+            )}
             {others.map((d) => {
               const isActive = remote?.id === d.id;
               return (
