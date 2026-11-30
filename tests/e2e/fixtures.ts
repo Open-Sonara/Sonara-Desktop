@@ -54,8 +54,10 @@ export interface LaunchedApp {
 /** Starts the built app (dist/) with its own data folder; pass `userData` again to simulate a restart. */
 export async function launchApp(userData = mkdtempSync(join(tmpdir(), "sonara-desktop-e2e-"))): Promise<LaunchedApp> {
   const externalLog = join(userData, "external-links.txt");
+  // Linux CI runners often run jobs as root or without user namespaces, where Chromium's sandbox can't start.
+  const linuxCi = process.platform === "linux" && Boolean(process.env.CI);
   const app = await electron.launch({
-    args: [ROOT],
+    args: [...(linuxCi ? ["--no-sandbox", "--disable-dev-shm-usage"] : []), ROOT],
     cwd: ROOT,
     env: { ...process.env, SONARA_DESKTOP_USER_DATA: userData, SONARA_DESKTOP_E2E_EXTERNAL_LOG: externalLog },
   });

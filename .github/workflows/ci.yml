@@ -1,5 +1,10 @@
 # Lint, types, unit tests, the Electron end-to-end tests and a packaging check on every push to main and every pull
 # request. Documentation-only changes are skipped.
+#
+# Runs on our own runners when the repository variable CI_RUNNER is "self-hosted": the Linux runners from
+# Open-Sonara/Sonara's .github/runner (labels self-hosted, linux, x64, sonara), registered for the organization. The
+# Windows app is built there too (electron-builder cross-builds it). Pull requests from forks always run on GitHub's
+# runners, so outside code never runs on ours. Without the variable, jobs use GitHub's Windows runner.
 name: CI
 
 on:
@@ -18,23 +23,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows:
-    name: Windows
-    runs-on: windows-latest
+  checks:
+    name: Checks, tests and packaging
+    runs-on: ${{ vars.CI_RUNNER == 'self-hosted' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && fromJSON('["self-hosted","linux","x64","sonara"]') || 'windows-latest' }}
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm e2e
-      - name: Package (unpacked, no installer)
+      # Electron needs Chromium's libraries and, on Linux, a display: installed here where the job may (root, or sudo
+      # without a password); runners set up with Sonara's .github/runner/setup.sh already have them.
+      - name: Linux libraries and a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          if [ "$(id -u)" = 0 ] || sudo -n true 2> /dev/null; then
+            sudo=""; [ "$(id -u)" = 0 ] || sudo="sudo"
+            pnpm exec playwright install-deps chromium
+            $sudo apt-get install -y -q --no-install-recommends xvfb xauth
+          fi
+          command -v xvfb-run > /dev/null || { echo "::error::xvfb-run is missing on this runner (run Sonara's .github/runner/setup.sh again)"; exit 1; }
+      - name: End-to-end tests
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a pnpm e2e; else pnpm e2e; fi
+      - name: Package the Windows app (unpacked, no installer)
         run: pnpm build:dir
       - uses: actions/upload-artifact@v4
         if: failure()

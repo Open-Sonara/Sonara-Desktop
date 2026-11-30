@@ -26,5 +26,8 @@ An Electron shell that shows a Sonara server's web UI and adds desktop features 
 - Everything the app runs is bundled by `scripts/build.mjs`; keep runtime `dependencies` empty so packages contain no `node_modules`.
 - Run `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e` before committing.
 
+## CI
+Workflows run on the organization's own Linux runners when `CI_RUNNER` is `self-hosted` (Windows installers are cross-built there with electron-builder's portable Wine; e2e runs under `xvfb-run` with `--no-sandbox`), otherwise on GitHub's Windows runner. Keep every workflow step working in bash on both.
+
 ## Releases
 Bump `version` in `package.json`, move the `[Unreleased]` entries in `CHANGELOG.md` under the new version, commit, then push a `vX.Y.Z` tag: `.github/workflows/release.yml` builds and publishes the installers. Only tag when the maintainer says so.

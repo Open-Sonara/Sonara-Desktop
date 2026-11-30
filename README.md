@@ -66,6 +66,10 @@ Requirements: Node.js 24 and pnpm (the version in `package.json`'s `packageManag
 
 See [AGENTS.md](AGENTS.md) for how the code is laid out.
 
+### CI runners
+
+CI and releases run on our own runners when the repository variable `CI_RUNNER` is `self-hosted`. They use the Linux runners from Sonara's [.github/runner](https://github.com/Open-Sonara/Sonara/tree/main/.github/runner), registered for the whole Open-Sonara organization so this repository can use them too. Jobs ask for the labels `self-hosted`, `linux`, `x64` and `sonara`. On Linux, electron-builder cross-builds the Windows installers with a portable Wine it downloads, so the runner has to be x86_64, and the end-to-end tests run under a virtual display (`xvfb-run`). Pull requests from forks always run on GitHub's runners. Without the variable, jobs fall back to GitHub's Windows runner.
+
 ## License
 
 AGPL-3.0-or-later, like Sonara. Copyright © 2026 Zoey Hart.

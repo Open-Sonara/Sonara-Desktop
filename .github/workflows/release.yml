@@ -2,6 +2,10 @@
 # that version's section of CHANGELOG.md as its notes. latest.yml in the release is what installed copies check for
 # updates. A tag with a suffix (v0.2.0-rc.1) makes a pre-release, which installed copies don't update to.
 #
+# Runs on our own Linux runners when the repository variable CI_RUNNER is "self-hosted" (see ci.yml); there
+# electron-builder cross-builds the Windows installers with the portable Wine it downloads (x86_64 runners only).
+# Without the variable, on GitHub's Windows runner.
+#
 # The installers are not code-signed yet, so Windows SmartScreen warns when they're opened (see README.md).
 name: Release
 
@@ -18,7 +22,7 @@ concurrency:
 jobs:
   windows:
     name: Windows installers
-    runs-on: windows-latest
+    runs-on: ${{ vars.CI_RUNNER == 'self-hosted' && fromJSON('["self-hosted","linux","x64","sonara"]') || 'windows-latest' }}
     timeout-minutes: 45
     permissions:
       contents: write
@@ -31,7 +35,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - name: The tag matches package.json
         run: |
@@ -43,9 +47,27 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm e2e
+      - name: Linux libraries and a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          if [ "$(id -u)" = 0 ] || sudo -n true 2> /dev/null; then
+            sudo=""; [ "$(id -u)" = 0 ] || sudo="sudo"
+            pnpm exec playwright install-deps chromium
+            $sudo apt-get install -y -q --no-install-recommends xvfb xauth
+          fi
+          command -v xvfb-run > /dev/null || { echo "::error::xvfb-run is missing on this runner (run Sonara's .github/runner/setup.sh again)"; exit 1; }
+      - name: End-to-end tests
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a pnpm e2e; else pnpm e2e; fi
       - name: Build the installers
-        run: pnpm dist:win
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            # NSIS writes the uninstaller by running the installer once, which needs Wine away from Windows.
+            node scripts/build.mjs
+            xvfb-run -a pnpm exec electron-builder --win --publish never -c.toolsets.wine=1.0.1
+          else
+            pnpm dist:win
+          fi
       - name: Release notes from CHANGELOG.md
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -68,15 +90,33 @@ jobs:
             echo "Installed copies update themselves."
           } >> release-notes.md
       - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          prerelease=""
-          case "$version" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" $prerelease \
-            --title "Sonara Desktop $version" \
-            --notes-file release-notes.md \
-            release/Sonara-Setup-*.exe \
-            release/Sonara-Setup-*.exe.blockmap \
-            release/latest.yml
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const tag = context.ref.replace("refs/tags/", "");
+            const version = tag.replace(/^v/, "");
+            const { owner, repo } = context.repo;
+            const files = fs.readdirSync("release").filter((f) => /^Sonara-Setup-.+\.exe(\.blockmap)?$/.test(f) || f === "latest.yml");
+            if (!files.includes("latest.yml") || !files.some((f) => f.endsWith(".exe"))) throw new Error(`Missing installers in release/: ${files.join(", ")}`);
+            const release = await github.rest.repos.createRelease({
+              owner,
+              repo,
+              tag_name: tag,
+              name: `Sonara Desktop ${version}`,
+              body: fs.readFileSync("release-notes.md", "utf8"),
+              prerelease: version.includes("-"),
+            });
+            for (const name of files) {
+              const data = fs.readFileSync(path.join("release", name));
+              await github.rest.repos.uploadReleaseAsset({
+                owner,
+                repo,
+                release_id: release.data.id,
+                name,
+                data,
+                headers: { "content-type": "application/octet-stream", "content-length": data.length },
+              });
+              core.info(`Uploaded ${name} (${data.length} bytes)`);
+            }

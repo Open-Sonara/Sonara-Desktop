@@ -20,7 +20,7 @@
     "test": "vitest run",
     "e2e": "node scripts/build.mjs && playwright test",
     "icons": "node scripts/icons.mjs",
-    "build:dir": "node scripts/build.mjs && electron-builder --dir --publish never",
+    "build:dir": "node scripts/build.mjs && electron-builder --win --dir --publish never",
     "dist:win": "node scripts/build.mjs && electron-builder --win --publish never"
   },
   "devDependencies": {
