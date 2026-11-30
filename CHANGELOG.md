@@ -4,6 +4,10 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
+The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies of 0.1.0 update to this version by themselves.
+
 ### Changed
 - **Sonara is now a player of its own** instead of the Sonara website in a window: Home, Search, Your Library, Liked Songs, album, artist, playlist and mix pages, the player bar, the queue and a full-screen Now Playing, made for the desktop. Managing the library, settings and administration stay in the web app.
 - Signing in happens in the app: user name or e-mail and password, with the second step for two-factor sign-in. Single sign-on and the demo open the server's sign-in page in a separate window. The session token stays in the app's main process, encrypted with Windows' data protection; the player's pages never see it.
@@ -16,6 +20,7 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 - Downloads: download albums, playlists and Liked Songs (Data saver to Original quality) and play them without a connection to your server. When the server can't be reached, the player opens offline with your downloads.
 - A song's menu (right-click or …): play next, add to queue, start radio, add to a playlist, save to Liked Songs, watch the video, go to the album or artist.
 - Playback settings saved to your account: streaming quality, crossfade, volume normalization, autoplay.
+- The window’s title (taskbar, Alt+Tab) names what’s playing.
 
 ## [0.1.0] - 2026-11-30
 
