@@ -120,6 +120,56 @@ test("creates, renames and deletes a playlist, and adds a divider, from Your Lib
   }
 });
 
+test("fills a playlist: songs dropped on it, found from its page, dragged into order; edits its details", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    const library = window.getByRole("complementary", { name: "Your Library" });
+    await library.getByRole("button", { name: "Create" }).click();
+    await window.getByRole("menuitem", { name: "Playlist" }).click();
+    await window.getByRole("dialog").getByLabel("Name").fill("Mix");
+    await window.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+    await expect(window.getByRole("heading", { name: "Mix", level: 1 })).toBeVisible();
+
+    // A song dragged from an album onto the playlist in Your Library.
+    await window.goto("sonara-app://app/#/album/22222222-2222-4222-8222-222222222222");
+    await window.getByRole("row", { name: /Night Drive/ }).dragTo(library.getByRole("link", { name: /Mix/ }));
+    await expect.poll(() => server.playlistTitles("Mix")).toEqual(["Night Drive"]);
+
+    // Another found from the playlist's page.
+    await library.getByRole("link", { name: /Mix/ }).click();
+    await expect(window.getByRole("table", { name: "Songs in Mix" }).getByRole("row", { name: /Night Drive/ })).toBeVisible();
+    // The finder is open when the page first showed the playlist empty, otherwise behind "Find more".
+    const finder = window.getByRole("searchbox", { name: "Search for songs to add" });
+    const findMore = window.getByRole("button", { name: "Find more" });
+    await expect(finder.or(findMore)).toBeVisible();
+    if (await findMore.isVisible()) await findMore.click();
+    await finder.fill("neon");
+    await window.getByRole("button", { name: "Add Neon Rain" }).click();
+    await expect(window.getByRole("table", { name: "Songs in Mix" }).getByRole("row", { name: /Neon Rain/ })).toBeVisible();
+    expect(server.playlistTitles("Mix")).toEqual(["Night Drive", "Neon Rain"]);
+
+    // Dragged above the first song.
+    const songs = window.getByRole("table", { name: "Songs in Mix" });
+    await songs.getByRole("row", { name: /Neon Rain/ }).dragTo(songs.getByRole("row", { name: /Night Drive/ }), { targetPosition: { x: 200, y: 4 } });
+    await expect.poll(() => server.playlistTitles("Mix")).toEqual(["Neon Rain", "Night Drive"]);
+    await expect(songs.getByRole("row").nth(1)).toContainText("Neon Rain");
+
+    // Edit details from the title.
+    await window.getByRole("button", { name: "Mix", exact: true }).click();
+    const details = window.getByRole("dialog", { name: "Edit details" });
+    await details.getByLabel("Description").fill("For the long way home");
+    await details.getByRole("button", { name: "Save" }).click();
+    await expect(details).toBeHidden();
+    await expect(window.getByText("For the long way home")).toBeVisible();
+    expect(server.playlistDescription("Mix")).toBe("For the long way home");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("the full-screen button opens Now Playing and closes it again", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();

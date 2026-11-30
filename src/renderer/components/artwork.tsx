@@ -34,8 +34,9 @@ export function Artwork({
 }
 
 /** A 2×2 grid of covers (playlists), or one cover when there aren't four. */
-export function CoverGrid({ urls, fallback, size = 256, className }: { urls: string[]; fallback: string | null; size?: ArtworkSize; className?: string }) {
-  if (urls.length < 4) return <Artwork src={urls[0] ?? fallback} size={size} className={className} />;
+export function CoverGrid({ urls, artwork, size = 256, className }: { urls: string[]; artwork: string | null; size?: ArtworkSize; className?: string }) {
+  // A cover of its own (a playlist's chosen picture) wins over the mosaic of its albums.
+  if (artwork || urls.length < 4) return <Artwork src={artwork ?? urls[0]} size={size} className={className} />;
   return (
     <div className={cn("grid shrink-0 grid-cols-2 overflow-hidden rounded-md bg-raised", className)}>
       {urls.slice(0, 4).map((url) => (

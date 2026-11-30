@@ -1,4 +1,5 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useState } from "react";
 import { toast } from "sonner";
 import { CoverGrid } from "@/components/artwork";
 import { ActionRow, CollectionHeader, Dot, Page, PageError, PageSkeleton } from "@/components/page";
@@ -6,12 +7,14 @@ import { TrackList } from "@/components/track-list";
 import { menuItem } from "@/components/track-menu";
 import { Button } from "@/components/ui";
 import { EntryMoreButton, SaveToLibraryButton } from "@/features/library/library-entry";
+import { PlaylistDetailsDialog } from "@/features/library/playlist-details-dialog";
+import { PlaylistFinder } from "@/features/library/playlist-finder";
 import { DownloadButton } from "@/features/offline/download-button";
 import { playTracks } from "@/features/player/actions";
 import { playlistsApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/query-keys";
-import type { ApiTrack } from "@/lib/api/types";
+import type { ApiTrack, Paginated, PlaylistEntry } from "@/lib/api/types";
 import { formatLongDuration } from "@/lib/library/track-mapping";
 import { useCollectionPlaying } from "./use-collection-playing";
 
@@ -27,6 +30,7 @@ export function PlaylistPage({ id }: { id: string }) {
     getNextPageParam: (last) => (last as { next_cursor?: string | null }).next_cursor ?? null,
   });
   const { playing, current, toggle } = useCollectionPlaying("playlist", id);
+  const [editing, setEditing] = useState(false);
   if (playlist.isPending || entries.isPending) return <PageSkeleton />;
   if (playlist.isError) return <PageError error={playlist.error} onRetry={() => void playlist.refetch()} what="This playlist" />;
   if (entries.isError) return <PageError error={entries.error} onRetry={() => void entries.refetch()} what="This playlist" />;
@@ -36,6 +40,31 @@ export function PlaylistPage({ id }: { id: string }) {
   const tracks = rows.map((e) => e.track!) as ApiTrack[];
   const context = { type: "playlist", id };
   const canRemove = p.access?.can_remove ?? p.is_owner;
+  const canEdit = p.access?.can_edit ?? p.is_owner;
+  const canAdd = (p.access?.can_add ?? p.is_owner) && p.kind !== "smart";
+  const canReorder = (p.access?.can_reorder ?? p.is_owner) && p.kind !== "smart" && !entries.hasNextPage;
+  const entriesKey = [...queryKeys.playlist(id), "entries"];
+
+  // Drag a song to a new place: shown at once, then saved; if the playlist changed meanwhile, it reloads.
+  const move = async (from: number, to: number, place: "before" | "after") => {
+    const moved = rows[from];
+    const target = rows[to];
+    if (!moved || !target) return;
+    queryClient.setQueryData<InfiniteData<Paginated<PlaylistEntry>>>(entriesKey, (data) => {
+      if (!data) return data;
+      const all = data.pages.flatMap((page) => page.items).filter((e) => e.id !== moved.id);
+      const at = all.findIndex((e) => e.id === target.id);
+      all.splice(place === "before" ? at : at + 1, 0, moved);
+      return { ...data, pages: data.pages.map((page, i) => ({ ...page, items: i === 0 ? all : [] })) };
+    });
+    try {
+      const saved = await playlistsApi.reorder(id, { entry_ids: [moved.id], [place === "before" ? "before_entry_id" : "after_entry_id"]: target.id, expected_version: p.version });
+      queryClient.setQueryData(queryKeys.playlist(id), saved);
+    } catch (error) {
+      toast.error(errorMessage(error, "Couldn’t move the song."));
+      await queryClient.invalidateQueries({ queryKey: queryKeys.playlist(id) });
+    }
+  };
 
   const remove = async (index: number) => {
     const entry = rows[index];
@@ -52,10 +81,11 @@ export function PlaylistPage({ id }: { id: string }) {
   return (
     <Page label={p.name}>
       <CollectionHeader
-        cover={<CoverGrid urls={p.cover_urls} fallback={p.artwork_url} size={512} />}
+        cover={<CoverGrid urls={p.cover_urls} artwork={p.artwork_url} size={512} />}
         kind={p.kind === "smart" ? "Smart playlist" : "Playlist"}
         title={p.name}
         description={p.description || null}
+        onEdit={canEdit ? () => setEditing(true) : undefined}
         details={
           <>
             <span className="font-semibold text-fg">{p.owner.display_name || p.owner.username}</span>
@@ -79,12 +109,13 @@ export function PlaylistPage({ id }: { id: string }) {
         <EntryMoreButton libraryKey={`playlist:${id}`} title={p.name} />
       </ActionRow>
       {tracks.length === 0 ? (
-        <p className="px-4 py-6 text-sm text-muted">This playlist is empty. Add songs with “Add to playlist” in a song’s menu.</p>
+        <p className="px-4 py-6 text-sm text-muted">This playlist is empty.{canAdd ? " Find songs below, drag them here from any list, or use “Add to playlist” in a song’s menu." : ""}</p>
       ) : (
         <TrackList
           label={`Songs in ${p.name}`}
           tracks={tracks}
           onPlay={(i) => playTracks(tracks, i, context)}
+          onMove={canReorder ? (from, to, place) => void move(from, to, place) : undefined}
           rowMenu={
             canRemove
               ? (_track, index, kit) => (
@@ -103,6 +134,8 @@ export function PlaylistPage({ id }: { id: string }) {
           </Button>
         </div>
       )}
+      {canAdd && <PlaylistFinder key={id} playlistId={id} playlistName={p.name} trackIds={tracks.map((t) => t.id)} startOpen={tracks.length === 0} />}
+      {canEdit && <PlaylistDetailsDialog playlist={p} open={editing} onOpenChange={setEditing} />}
     </Page>
   );
 }

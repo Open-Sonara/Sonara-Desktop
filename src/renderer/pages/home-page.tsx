@@ -26,7 +26,7 @@ function RecentTile({ entry }: { entry: LibraryEntry }) {
           <Heart className="size-6" fill="currentColor" aria-hidden />
         </div>
       ) : entry.cover_urls.length >= 4 ? (
-        <CoverGrid urls={entry.cover_urls} fallback={entry.artwork_url} className="size-16 rounded-none" />
+        <CoverGrid urls={entry.cover_urls} artwork={entry.artwork_url} className="size-16 rounded-none" />
       ) : (
         <Artwork src={entry.artwork_url ?? entry.cover_urls[0]} size={128} className="size-16 rounded-none" kind={entry.kind === "artist" ? "person" : "music"} />
       )}

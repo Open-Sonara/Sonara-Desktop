@@ -161,6 +161,10 @@ export interface FakeSonara {
   seen: { path: string; authorized: boolean }[];
   /** The account's preferences as last saved (PUT /me/preferences). */
   preferences(): typeof session.preferences;
+  /** A playlist's songs, in order, by title. */
+  playlistTitles(name: string): string[];
+  /** A playlist's description. */
+  playlistDescription(name: string): string | undefined;
   /** The account's video preferences as last saved. */
   videoPreferences(): typeof VIDEO_PREFERENCES;
   close(): Promise<void>;
@@ -187,6 +191,12 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
   const names = new Map<string, string>();
   let preferences = structuredClone(session.preferences);
   let videoPreferences = structuredClone(VIDEO_PREFERENCES);
+  const songs = new Map<string, { id: string; track: (typeof TRACKS)[number] }[]>();
+  const descriptions = new Map<string, string>();
+  const versions = new Map<string, number>();
+  const playlistOut = (id: string) => ({ ...playlist(id, names.get(id)!), description: descriptions.get(id) ?? "", entry_count: songs.get(id)?.length ?? 0, version: versions.get(id) ?? 1 });
+  const bump = (id: string) => versions.set(id, (versions.get(id) ?? 1) + 1);
+  const idFor = (name: string) => [...names].find(([, n]) => n === name)?.[0];
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
@@ -224,18 +234,52 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
       const id = newId();
       names.set(id, name);
       library.push(entry("playlist", id, name, "Playlist · Zoey", ["play", "shuffle", "pin", "rename", "move", "delete", "open"]));
-      return json(res, 201, playlist(id, name));
+      return json(res, 201, playlistOut(id));
     }
-    if (path === "/api/v1/playlists" && req.method === "GET") return json(res, 200, { folders: [], playlists: [...names].map(([id, name]) => playlist(id, name)), liked_count: 0 });
+    if (path === "/api/v1/playlists" && req.method === "GET") return json(res, 200, { folders: [], playlists: [...names.keys()].map(playlistOut), liked_count: 0 });
+    const addTracks = /^\/api\/v1\/playlists\/([0-9a-f-]+)\/tracks$/.exec(path);
+    if (addTracks && req.method === "POST") {
+      const id = addTracks[1]!;
+      const { track_ids = [] } = JSON.parse(body || "{}") as { track_ids?: string[] };
+      const list = songs.get(id) ?? [];
+      for (const trackId of track_ids) list.push({ id: newId(), track: TRACKS.find((t) => t.id === trackId)! });
+      songs.set(id, list);
+      bump(id);
+      return json(res, 200, { added: track_ids.length, skipped_duplicates: 0, playlist: playlistOut(id) });
+    }
+    const order = /^\/api\/v1\/playlists\/([0-9a-f-]+)\/order$/.exec(path);
+    if (order && req.method === "PATCH") {
+      const id = order[1]!;
+      const { entry_ids = [], before_entry_id, after_entry_id } = JSON.parse(body || "{}") as { entry_ids?: string[]; before_entry_id?: string; after_entry_id?: string };
+      const list = songs.get(id) ?? [];
+      const moving = list.filter((e) => entry_ids.includes(e.id));
+      const rest = list.filter((e) => !entry_ids.includes(e.id));
+      const at = before_entry_id ? rest.findIndex((e) => e.id === before_entry_id) : after_entry_id ? rest.findIndex((e) => e.id === after_entry_id) + 1 : rest.length;
+      rest.splice(at, 0, ...moving);
+      songs.set(id, rest);
+      bump(id);
+      return json(res, 200, playlistOut(id));
+    }
+    if (path === "/api/v1/search") {
+      const q = (url.searchParams.get("q") ?? "").toLowerCase();
+      return json(res, 200, { query: q, tracks: TRACKS.filter((t) => t.title.toLowerCase().includes(q)), albums: [], artists: [] });
+    }
     const playlistPath = /^\/api\/v1\/playlists\/([0-9a-f-]+)(\/entries)?$/.exec(path);
     if (playlistPath) {
       const id = playlistPath[1]!;
-      if (playlistPath[2]) return json(res, 200, { items: [], next_cursor: null });
+      if (playlistPath[2]) {
+        const items = (songs.get(id) ?? []).map((e, i) => ({ id: e.id, position: String(i), added_at: "2026-11-30T00:00:00Z", added_by: USER_ID, added_by_user: null, track: e.track, unavailable_title: null, unavailable_artist: null }));
+        return json(res, 200, { items, next_cursor: null });
+      }
       if (req.method === "PATCH") {
-        const { name } = JSON.parse(body || "{}") as { name: string };
-        names.set(id, name);
-        const found = library.find((e) => e.id === id);
-        if (found) found.title = name;
+        const { name, description } = JSON.parse(body || "{}") as { name?: string; description?: string };
+        if (name) {
+          names.set(id, name);
+          const found = library.find((e) => e.id === id);
+          if (found) found.title = name;
+        }
+        if (description !== undefined) descriptions.set(id, description);
+        bump(id);
       }
       if (req.method === "DELETE") {
         names.delete(id);
@@ -243,7 +287,7 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
         res.writeHead(204);
         return res.end();
       }
-      return names.has(id) ? json(res, 200, playlist(id, names.get(id)!)) : json(res, 404, { error: { code: "not_found", message: "No such playlist." } });
+      return names.has(id) ? json(res, 200, playlistOut(id)) : json(res, 404, { error: { code: "not_found", message: "No such playlist." } });
     }
     if (path === "/api/v1/playlist-folders" && req.method === "POST") {
       const { name } = JSON.parse(body || "{}") as { name: string };
@@ -320,6 +364,8 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
     origin: `http://127.0.0.1:${address.port}`,
     seen,
     preferences: () => preferences,
+    playlistTitles: (name) => (songs.get(idFor(name) ?? "") ?? []).map((e) => e.track.title),
+    playlistDescription: (name) => descriptions.get(idFor(name) ?? ""),
     videoPreferences: () => videoPreferences,
     close: () =>
       new Promise((done) => {

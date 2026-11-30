@@ -1,6 +1,8 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { favoritesApi, playlistsApi, radioApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
+import { queryKeys } from "@/lib/api/query-keys";
 import type { ApiTrack } from "@/lib/api/types";
 import { preparePlayback, toPlayerTrack } from "@/lib/library/track-mapping";
 import type { PlaybackContext, Track } from "@/lib/player/types";
@@ -54,11 +56,17 @@ export async function setLiked(trackId: string, liked: boolean): Promise<void> {
   }
 }
 
-export async function addToPlaylist(playlistId: string, playlistName: string, trackIds: string[]): Promise<void> {
+/** Adds songs to a playlist; with the query client, the playlist's page and Your Library show them at once. */
+export async function addToPlaylist(playlistId: string, playlistName: string, trackIds: string[], queryClient?: QueryClient): Promise<void> {
   try {
     const result = await playlistsApi.addTracks(playlistId, { track_ids: trackIds });
     const added = (result as { added?: number }).added ?? trackIds.length;
     toast.success(added === 0 ? `Already in ${playlistName}` : `Added to ${playlistName}`);
+    if (queryClient && added > 0) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlist(playlistId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
+      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
+    }
   } catch (error) {
     toast.error(errorMessage(error, `Couldn’t add to ${playlistName}.`));
   }

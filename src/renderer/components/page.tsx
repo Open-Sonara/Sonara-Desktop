@@ -1,4 +1,4 @@
-import { AlertTriangle, Pause, Play, Shuffle, WifiOff } from "lucide-react";
+import { AlertTriangle, Pause, Pencil, Play, Shuffle, WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { isOfflineError } from "@/lib/auth/auth-provider";
 import { errorMessage } from "@/lib/api/errors";
@@ -15,13 +15,48 @@ export function Page({ children, className, label }: { children: ReactNode; clas
 }
 
 /** A big header for an album, playlist, artist or Liked Songs: cover, kind, title, details. */
-export function CollectionHeader({ cover, kind, title, details, description }: { cover: ReactNode; kind: string; title: string; details?: ReactNode; description?: string | null }) {
+export function CollectionHeader({
+  cover,
+  kind,
+  title,
+  details,
+  description,
+  onEdit,
+}: {
+  cover: ReactNode;
+  kind: string;
+  title: string;
+  details?: ReactNode;
+  description?: string | null;
+  /** The cover and title open "Edit details" (a playlist you may edit). */
+  onEdit?: () => void;
+}) {
   return (
     <header className="flex items-end gap-6 pb-6 pt-6">
-      <div className="size-[clamp(140px,20vw,232px)] shrink-0 shadow-2xl shadow-black/50 [&>*]:size-full">{cover}</div>
+      {onEdit ? (
+        <button type="button" onClick={onEdit} aria-label="Edit details" className="group relative size-[clamp(140px,20vw,232px)] shrink-0 shadow-2xl shadow-black/50 [&>*:first-child]:size-full">
+          {cover}
+          <span aria-hidden className="absolute inset-0 grid place-items-center rounded-md bg-black/60 text-sm font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100">
+            <span className="grid justify-items-center gap-2">
+              <Pencil className="size-10" />
+              Choose picture
+            </span>
+          </span>
+        </button>
+      ) : (
+        <div className="size-[clamp(140px,20vw,232px)] shrink-0 shadow-2xl shadow-black/50 [&>*]:size-full">{cover}</div>
+      )}
       <div className="min-w-0 pb-1">
         <p className="text-[13px] font-medium">{kind}</p>
-        <h1 className={cn("mt-1 line-clamp-2 break-words font-black tracking-tight", title.length > 30 ? "text-4xl" : "text-[clamp(2.5rem,6vw,5.5rem)] leading-[1.02]")}>{title}</h1>
+        <h1 className={cn("mt-1 line-clamp-2 break-words font-black tracking-tight", title.length > 30 ? "text-4xl" : "text-[clamp(2.5rem,6vw,5.5rem)] leading-[1.02]")}>
+          {onEdit ? (
+            <button type="button" onClick={onEdit} title="Edit details" className="cursor-pointer text-left">
+              {title}
+            </button>
+          ) : (
+            title
+          )}
+        </h1>
         {description && <p className="mt-3 line-clamp-2 text-sm text-muted">{description}</p>}
         {details && <div className="mt-3 flex flex-wrap items-center gap-x-1.5 text-sm text-muted">{details}</div>}
       </div>

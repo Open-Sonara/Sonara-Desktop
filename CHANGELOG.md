@@ -13,6 +13,8 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 - **Allow explicit content** (on by default) can be turned off on this computer: explicit songs are then skipped when you play a list and dimmed in lists. An administrator's restriction on your account still wins.
 - Autoplay works in the desktop player: when the queue's last song plays, similar music is added. Radio stations keep going.
 - Lyrics follow your text size and alignment settings.
+- Playlists you may edit: drag songs into a new order; select the title or cover for **Edit details** (name, description, a picture of your own or the album mosaic); **Let's find something for your playlist** searches your library and adds songs from the playlist's page.
+- Drag songs from any list onto a playlist or Liked Songs in Your Library to add them.
 
 ### Changed
 - The full-screen button switches back: pressing it again (or Esc) returns to the normal view. Full screen also puts the window in full screen.
@@ -22,6 +24,8 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 ### Fixed
 - When the last song in the queue ended, it could start again and stop and start many times a second, freezing the app.
 - The next song's lyrics start at the top instead of where the last song's lyrics were scrolled to.
+- A playlist's own picture shows instead of the mosaic of its albums.
+- A playlist's page shows songs added from a song's menu without reopening it.
 
 ## [0.2.0] - 2026-11-30
 

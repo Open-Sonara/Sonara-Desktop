@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Download, Folder, FolderOpen, Heart, Library, ListMusic, Minus, Pin, Play, Plus } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useMemo, useState, type DragEvent } from "react";
+import { toast } from "sonner";
 import { Artwork, CoverGrid } from "@/components/artwork";
 import { menuContent, menuItem } from "@/components/track-menu";
 import { IconButton, Skeleton } from "@/components/ui";
@@ -11,7 +12,10 @@ import { addDivider, moveEntry, useLibraryDialog } from "@/features/library/libr
 import { LIBRARY_KEY } from "@/features/library/library-entry";
 import { useAppPrefs } from "@/features/settings/app-prefs";
 import { useOffline } from "@/features/offline/use-offline";
-import { workspaceApi } from "@/lib/api/endpoints";
+import { droppedTrackIds, isTrackDrag } from "@/features/library/track-drag";
+import { addToPlaylist, setLiked } from "@/features/player/actions";
+import { playlistsApi, workspaceApi } from "@/lib/api/endpoints";
+import { queryKeys } from "@/lib/api/query-keys";
 import type { LibraryEntry, LibraryMove } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { safeStorage } from "@/lib/utils/safe-storage";
@@ -75,7 +79,7 @@ function EntryCover({ entry }: { entry: LibraryEntry }) {
       </div>
     );
   }
-  if (entry.cover_urls.length >= 4) return <CoverGrid urls={entry.cover_urls} fallback={entry.artwork_url} className="size-12 compact:size-8" />;
+  if (entry.cover_urls.length >= 4) return <CoverGrid urls={entry.cover_urls} artwork={entry.artwork_url} className="size-12 compact:size-8" />;
   const round = entry.kind === "artist";
   return <Artwork src={entry.artwork_url ?? entry.cover_urls[0]} size={128} round={round} kind={round ? "person" : "music"} className="size-12 compact:size-8" />;
 }
@@ -96,6 +100,18 @@ export function Sidebar() {
     staleTime: 30_000,
     enabled: !offline,
   });
+
+  // Playlists you may add songs to: songs dragged from a list can be dropped on them (and on Liked Songs).
+  const playlists = useQuery({ queryKey: queryKeys.playlists, queryFn: playlistsApi.list, staleTime: 60_000, enabled: !offline });
+  const addable = useMemo(() => new Set((playlists.data?.playlists ?? []).filter((p) => p.access?.can_add ?? p.is_owner).map((p) => p.id)), [playlists.data]);
+  const acceptsTracks = (entry: LibraryEntry) => entry.kind === "liked" || (entry.kind === "playlist" && entry.id !== null && addable.has(entry.id));
+  const dropTracks = (entry: LibraryEntry, trackIds: string[]) => {
+    if (trackIds.length === 0) return;
+    if (entry.kind === "liked") {
+      for (const id of trackIds) void setLiked(id, true);
+      toast.success(trackIds.length === 1 ? "Added to Liked Songs" : `${trackIds.length} songs added to Liked Songs`);
+    } else if (entry.id) void addToPlaylist(entry.id, entry.title, trackIds, queryClient);
+  };
 
   const entries = useMemo(() => (library.data?.items ?? []).filter((e) => !e.hidden && (entryRoute(e) || e.kind === "folder" || e.kind === "divider")), [library.data]);
   const folders = useMemo(() => entries.filter((e) => e.kind === "folder"), [entries]);
@@ -150,13 +166,28 @@ export function Sidebar() {
       },
       onDragEnd: () => setDrag({ dragging: null, over: null }),
       onDragOver: (event: DragEvent) => {
+        if (isTrackDrag(event)) {
+          if (!acceptsTracks(entry)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+          if (drag.over?.key !== entry.key || drag.over.place !== "into") setDrag((d) => ({ ...d, over: { key: entry.key, place: "into" } }));
+          return;
+        }
         if (!drag.dragging || drag.dragging.key === entry.key) return;
         event.preventDefault();
         const place = placeFor(event, entry);
         if (drag.over?.key !== entry.key || drag.over.place !== place) setDrag((d) => ({ ...d, over: { key: entry.key, place } }));
       },
+      onDragLeave: (event: DragEvent) => {
+        if (drag.over?.key === entry.key && !event.currentTarget.contains(event.relatedTarget as Node | null)) setDrag((d) => ({ ...d, over: null }));
+      },
       onDrop: (event: DragEvent) => {
         event.preventDefault();
+        if (isTrackDrag(event)) {
+          setDrag({ dragging: null, over: null });
+          if (acceptsTracks(entry)) dropTracks(entry, droppedTrackIds(event));
+          return;
+        }
         drop(entry, placeFor(event, entry));
       },
     };
@@ -224,7 +255,7 @@ export function Sidebar() {
             to={route}
             draggable={false}
             aria-current={active ? "page" : undefined}
-            className={cn("flex items-center gap-3 rounded-md p-2 hover:bg-hover compact:py-1", active && "bg-active hover:bg-active")}
+            className={cn("flex items-center gap-3 rounded-md p-2 hover:bg-hover compact:py-1", active && "bg-active hover:bg-active", over === "into" && "bg-active ring-1 ring-brand")}
             style={{ paddingLeft: 8 + depth * 16 }}
           >
             <EntryCover entry={entry} />

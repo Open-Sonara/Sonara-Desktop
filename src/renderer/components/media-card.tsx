@@ -28,7 +28,7 @@ export function MediaCard({
     <div className="group relative rounded-lg p-3 transition-colors hover:bg-hover">
       <div className="relative">
         {covers && covers.length >= 4 ? (
-          <CoverGrid urls={covers} fallback={artwork} className="aspect-square w-full shadow-lg shadow-black/40" />
+          <CoverGrid urls={covers} artwork={artwork} className="aspect-square w-full shadow-lg shadow-black/40" />
         ) : (
           <Artwork src={artwork ?? covers?.[0]} size={256} round={round} kind={round ? "person" : "music"} className="aspect-square w-full shadow-lg shadow-black/40" />
         )}

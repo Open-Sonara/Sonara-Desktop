@@ -21,7 +21,7 @@ export function MixPage({ id }: { id: string }) {
   return (
     <Page label={m.title}>
       <CollectionHeader
-        cover={<CoverGrid urls={covers} fallback={covers[0] ?? null} size={512} />}
+        cover={<CoverGrid urls={covers} artwork={null} size={512} />}
         kind="Mix"
         title={m.title}
         description={m.subtitle}

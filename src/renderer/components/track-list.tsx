@@ -1,5 +1,5 @@
 import { Clock3, Heart, MoreHorizontal, Pause, Play } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { ApiTrack } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/utils/format";
@@ -8,6 +8,7 @@ import { Link } from "@/router";
 import { selectCurrentEntry, usePlayerStore } from "@/stores/player-store";
 import { useTrackLiked } from "@/stores/likes-store";
 import { useAppPrefs } from "@/features/settings/app-prefs";
+import { isTrackDrag, startTrackDrag } from "@/features/library/track-drag";
 import { Artwork } from "./artwork";
 import { TrackContextMenu, TrackDropdown, type MenuKit } from "./track-menu";
 
@@ -51,15 +52,26 @@ export interface TrackListProps {
   numbering?: "index" | "track";
   /** Extra menu items for a row (e.g. "Remove from this playlist"). */
   rowMenu?: (track: ApiTrack, index: number, kit: MenuKit) => ReactNode;
+  /** Rows can be dragged to a new place (a playlist you may reorder): the row at `from` goes before or after `to`. */
+  onMove?: (from: number, to: number, place: "before" | "after") => void;
   label: string;
 }
 
+type Over = { index: number; place: "before" | "after" } | null;
+
 /** Rows of tracks: double-click (or Enter, or the play button) plays from there; right-click opens the track menu. */
-export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true, numbering = "index", rowMenu, label }: TrackListProps) {
+export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true, numbering = "index", rowMenu, onMove, label }: TrackListProps) {
   const currentId = usePlayerStore((s) => selectCurrentEntry(s)?.track.id ?? null);
   const playing = usePlayerStore((s) => s.isPlaying);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const allowExplicit = useAppPrefs((s) => s.allowExplicit);
+  // Every row can be dragged onto a playlist in Your Library; with onMove, also to another place in this list.
+  const dragFrom = useRef<number | null>(null);
+  const [over, setOver] = useState<Over>(null);
+  const placeFor = (event: DragEvent<HTMLElement>): "before" | "after" => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return event.clientY - rect.top < rect.height / 2 ? "before" : "after";
+  };
   const columns = showAlbum ? "grid-cols-[2.5rem_minmax(0,4fr)_minmax(0,3fr)_6rem]" : "grid-cols-[2.5rem_minmax(0,1fr)_6rem]";
 
   return (
@@ -78,6 +90,7 @@ export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true
         {tracks.map((track, index) => {
           const current = track.id === currentId;
           const number = numbering === "track" ? (track.track_number ?? index + 1) : index + 1;
+          const dropHere = over?.index === index ? over.place : null;
           return (
             <TrackContextMenu key={`${track.id}-${index}`} track={track} extra={rowMenu ? (kit) => rowMenu(track, index, kit) : undefined}>
               <div
@@ -88,9 +101,40 @@ export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true
                 onKeyDown={(e) => {
                   if (e.key === "Enter") onPlay(index);
                 }}
+                draggable
+                onDragStart={(e) => {
+                  dragFrom.current = index;
+                  startTrackDrag(e, [track]);
+                }}
+                onDragEnd={() => {
+                  dragFrom.current = null;
+                  setOver(null);
+                }}
+                onDragOver={(e) => {
+                  if (!onMove || dragFrom.current === null || !isTrackDrag(e)) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  const place = placeFor(e);
+                  if (over?.index !== index || over.place !== place) setOver({ index, place });
+                }}
+                onDragLeave={(e) => {
+                  if (over?.index === index && !e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
+                }}
+                onDrop={(e) => {
+                  const from = dragFrom.current;
+                  dragFrom.current = null;
+                  setOver(null);
+                  if (!onMove || from === null) return;
+                  e.preventDefault();
+                  const place = placeFor(e);
+                  // Dropping a row next to itself leaves it where it is.
+                  if (from === index || (place === "after" && from === index + 1) || (place === "before" && from === index - 1)) return;
+                  onMove(from, index, place);
+                }}
                 title={!allowExplicit && track.explicit ? "Explicit content is off in Settings" : undefined}
-                className={cn("group grid h-14 items-center gap-4 rounded-md px-4 [content-visibility:auto] hover:bg-hover focus-visible:bg-hover", !allowExplicit && track.explicit && "opacity-45", columns)}
+                className={cn("group relative grid h-14 items-center gap-4 rounded-md px-4 [content-visibility:auto] hover:bg-hover focus-visible:bg-hover", !allowExplicit && track.explicit && "opacity-45", columns)}
               >
+                {dropHere && <span aria-hidden className={cn("pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-brand", dropHere === "before" ? "top-0" : "bottom-0")} />}
                 <div role="cell" className="relative flex justify-end text-muted tabular-nums">
                   <span className={cn("group-hover:invisible", current && "text-brand")}>{current && playing ? <EqualizerBars /> : number}</span>
                   <button

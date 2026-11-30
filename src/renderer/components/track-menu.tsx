@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import type { ReactNode } from "react";
 import { playlistsApi } from "@/lib/api/endpoints";
@@ -24,6 +24,7 @@ export const menuSeparator = "my-1 h-px bg-line";
 function PlaylistItems({ kit, trackIds }: { kit: Kit; trackIds: string[] }) {
   const playlists = useQuery({ queryKey: queryKeys.playlists, queryFn: playlistsApi.list, staleTime: 60_000 });
   const open = useLibraryDialog((s) => s.open);
+  const queryClient = useQueryClient();
   const editable = (playlists.data?.playlists ?? []).filter((p) => p.access?.can_add ?? p.is_owner);
   return (
     <>
@@ -37,7 +38,7 @@ function PlaylistItems({ kit, trackIds }: { kit: Kit; trackIds: string[] }) {
         </kit.Item>
       )}
       {editable.slice(0, 50).map((p) => (
-        <kit.Item key={p.id} className={menuItem} onSelect={() => void addToPlaylist(p.id, p.name, trackIds)}>
+        <kit.Item key={p.id} className={menuItem} onSelect={() => void addToPlaylist(p.id, p.name, trackIds, queryClient)}>
           <span className="truncate">{p.name}</span>
         </kit.Item>
       ))}
