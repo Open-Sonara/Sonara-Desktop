@@ -4,6 +4,9 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Added
+- Double-click a playlist, album or Liked Songs in Your Library to play it.
+
 ### Changed
 - The Now Playing button in the player bar opens Now Playing in the window again, without making the window full screen. For full screen, use the **Full screen** button in Now Playing or press **F11**. Esc leaves full screen first, then closes Now Playing.
 

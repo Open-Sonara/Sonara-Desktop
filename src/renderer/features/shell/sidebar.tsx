@@ -248,14 +248,17 @@ export function Sidebar() {
 
     const route = entryRoute(entry)!;
     const active = pathname === route;
+    const playable = entry.actions.includes("play");
     return (
       <EntryContextMenu key={entry.key} entry={entry} folders={folders} topLevel={depth === 0}>
         <li {...dnd} className="group relative">
+          {/* A click opens it; a double-click plays it too. */}
           <Link
             to={route}
             draggable={false}
             aria-current={active ? "page" : undefined}
-            className={cn("flex items-center gap-3 rounded-md p-2 hover:bg-hover compact:py-1", active && "bg-active hover:bg-active", over === "into" && "bg-active ring-1 ring-brand")}
+            onDoubleClick={playable ? () => void playCollection(entry.kind, entry.id, entry.title) : undefined}
+            className={cn("flex select-none items-center gap-3 rounded-md p-2 hover:bg-hover compact:py-1", active && "bg-active hover:bg-active", over === "into" && "bg-active ring-1 ring-brand")}
             style={{ paddingLeft: 8 + depth * 16 }}
           >
             <EntryCover entry={entry} />
@@ -267,7 +270,7 @@ export function Sidebar() {
               </span>
             </div>
           </Link>
-          {entry.actions.includes("play") && (
+          {playable && (
             <button
               type="button"
               aria-label={`Play ${entry.title}`}

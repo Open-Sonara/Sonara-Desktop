@@ -383,6 +383,24 @@ test("repeat all and repeat one start a one-song queue over", async () => {
   }
 });
 
+test("double-clicking an entry in Your Library plays it", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    const entry = window.getByRole("complementary", { name: "Your Library" }).getByRole("link", { name: /City Lights/ });
+    await entry.click();
+    await expect(window.getByRole("main").getByRole("heading", { name: "City Lights" })).toBeVisible();
+    expect(await playingTracks(window)).toEqual([]);
+    await entry.dblclick();
+    await expect(window.getByRole("contentinfo", { name: "Player" }).getByText("Night Drive")).toBeVisible();
+    await expect.poll(() => playingTracks(window), { timeout: 15_000 }).toEqual([TRACK_IDS[0]]);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("songs the player stops loading free their connection to the server", async () => {
   test.setTimeout(120_000);
   // Long songs, so each is still arriving when the player moves on. Chromium allows six connections per server: songs
