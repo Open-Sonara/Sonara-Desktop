@@ -20,6 +20,8 @@ Much of the player's logic is the Sonara web app's own: the API client and types
 
 The UI itself (`components/`, `features/`, `pages/`) is the player's own, made for a desktop music player.
 
+Settings come in two kinds. The account's (streaming quality, autoplay, crossfade, normalization, the equalizer, speed, how lyrics look, switching to videos) are saved to the server through the shared `usePlaybackPrefs` and `useLyricsPrefs`, so they follow the person to Sonara's other players. This computer's (explicit content, a compact Your Library, song-change notifications, music videos) are in `features/settings/app-prefs.ts`, kept in the page's storage; the speakers are in the shared `lib/player/output-device.ts`; tray, startup and hardware acceleration are the main process's (`settings.json`, hardware acceleration applied before the app is ready, so it asks for a restart).
+
 ## API calls and the session token
 
 The player calls `/api/v1/…` on its own origin, exactly like the web app, so there's no CORS and no cookie. The protocol handler (`src/main/app-protocol.ts`) sends those requests to the API proxy (`src/main/proxy.ts`), which forwards them to the connected server through Chromium's network stack with `Authorization: Bearer <token>`, without the browser's cookie jar.
@@ -36,7 +38,7 @@ When the server can't be reached, the proxy answers with the API's error envelop
 
 ## The preload bridge (`window.sonaraDesktop`)
 
-The preload script runs only in the window's main frame and only exposes the bridge on `sonara-app://app`; the main process also checks every IPC message's sender. Its shape is `DesktopApi` in `src/renderer/desktop/api.ts`: the app state (server, signed in, saved servers, preferences, updates) and its change events; connecting, switching and removing servers; signing in with the server's page and signing out; playback reports for the tray and taskbar and their commands; opening links in the browser; app preferences; checking for updates; and downloads (state, progress events, save, remove, clear).
+The preload script runs only in the window's main frame and only exposes the bridge on `sonara-app://app`; the main process also checks every IPC message's sender. Its shape is `DesktopApi` in `src/renderer/desktop/api.ts`: the app state (server, signed in, saved servers, preferences, updates) and its change events; connecting, switching and removing servers; signing in with the server's page and signing out; playback reports for the tray and taskbar and their commands; opening links in the browser; app preferences; checking for updates; song-change notifications; restarting the app; and downloads (state, progress events, save, remove, clear, show the folder).
 
 ## Security rules
 
