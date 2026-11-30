@@ -5,6 +5,7 @@ import { useAppPrefs } from "@/features/settings/app-prefs";
 import { changeVolume } from "@/features/player/actions";
 import { isTypingTarget } from "@/lib/player/shortcuts";
 import { desktopPlayback } from "@/lib/desktop/bridge";
+import { artworkUrl } from "@/lib/library/track-mapping";
 import { artistNames } from "@/lib/player/types";
 import { selectRemoteDevice, useConnectStore } from "@/stores/connect-store";
 import { selectCanNext, selectCanPrevious, selectHasQueue, usePlayerStore } from "@/stores/player-store";
@@ -18,6 +19,24 @@ function runCommand(command: PlaybackCommand): void {
   if (command === "toggle") player.togglePlay();
   else if (command === "next") player.next();
   else player.previous();
+}
+
+/** The cover as a small PNG (notifications can't show the server's WebP thumbnails); null without one. */
+async function coverForNotification(src: string | null | undefined): Promise<string | null> {
+  const url = artworkUrl(src, 128);
+  if (!url) return null;
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 128;
+    canvas.getContext("2d")?.drawImage(image, 0, 0, 128, 128);
+    return canvas.toDataURL("image/png");
+  } catch {
+    return null;
+  }
 }
 
 /** Tells the main process what's playing (tray menu, taskbar buttons) and takes their play/pause, next and previous. */
@@ -64,7 +83,9 @@ export function DesktopIntegration() {
   useEffect(() => {
     if (!notify || !track || !trackId || remote || !playing || shown.current === trackId) return;
     shown.current = trackId;
-    desktop().notify(track.title, artistNames(track));
+    const { title } = track;
+    const body = artistNames(track);
+    void coverForNotification(track.artwork_url).then((icon) => desktop().notify(title, body, icon));
   }, [notify, track, trackId, remote, playing]);
   return null;
 }

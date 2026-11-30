@@ -214,6 +214,35 @@ test("Ctrl+↑/↓ and the mouse wheel change the volume", async () => {
   }
 });
 
+test("notifies a new song while the window is in the background, when that's turned on", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto("sonara-app://app/#/settings");
+    await window.getByRole("main").getByRole("switch", { name: "When the song changes" }).click();
+    await window.goto("sonara-app://app/#/album/22222222-2222-4222-8222-222222222222");
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await expect.poll(async () => (await audioState(window)).time, { timeout: 15_000 }).toBeGreaterThan(0.3);
+    // Record notifications instead of showing them, and put the window behind.
+    await app.evaluate(({ BrowserWindow, Notification }) => {
+      const shown: { title: string; body: string }[] = [];
+      (globalThis as unknown as { shown: typeof shown }).shown = shown;
+      Notification.prototype.show = function (this: Electron.Notification) {
+        shown.push({ title: this.title, body: this.body });
+      };
+      BrowserWindow.getAllWindows()[0]!.hide();
+    });
+    await window.getByRole("button", { name: "Next" }).click();
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as unknown as { shown: { title: string; body: string }[] }).shown))
+      .toEqual([{ title: "Neon Rain", body: "Aurora Lane" }]);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("the full-screen button opens Now Playing and closes it again", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();

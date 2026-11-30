@@ -503,11 +503,18 @@ export class DesktopApp {
   /** A desktop notification for the song that just started, when the window isn't in front. */
   private notifyTrack(raw: unknown): void {
     if (!raw || typeof raw !== "object" || !Notification.isSupported()) return;
-    const { title, body } = raw as { title?: unknown; body?: unknown };
+    const { title, body, icon } = raw as { title?: unknown; body?: unknown; icon?: unknown };
     if (typeof title !== "string" || !title.trim()) return;
     const win = this.window;
     if (win && win.isVisible() && win.isFocused()) return;
-    const notification = new Notification({ title: title.slice(0, 120), body: typeof body === "string" ? body.slice(0, 200) : "", silent: true });
+    // The cover, drawn small by the player as a PNG (the server's thumbnails are WebP, which notifications can't show).
+    const image = typeof icon === "string" && icon.startsWith("data:image/png;base64,") && icon.length < 400_000 ? nativeImage.createFromDataURL(icon) : null;
+    const notification = new Notification({
+      title: title.slice(0, 120),
+      body: typeof body === "string" ? body.slice(0, 200) : "",
+      silent: true,
+      ...(image && !image.isEmpty() ? { icon: image } : {}),
+    });
     notification.on("click", () => this.show());
     notification.show();
   }

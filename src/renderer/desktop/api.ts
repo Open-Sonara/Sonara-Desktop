@@ -31,8 +31,8 @@ export interface DesktopApi {
   openExternal(url: string): void;
   setPreference(name: AppPreference, value: boolean): Promise<AppState>;
   checkForUpdates(): void;
-  /** A desktop notification (shown only while the window isn't in front). */
-  notify(title: string, body: string): void;
+  /** A desktop notification (shown only while the window isn't in front), with a PNG data URL as its picture. */
+  notify(title: string, body: string, icon?: string | null): void;
   /** Restarts the app (for settings that apply on start). */
   relaunch(): void;
   offline: {
