@@ -170,6 +170,26 @@ test("fills a playlist: songs dropped on it, found from its page, dragged into o
   }
 });
 
+test("drags the songs coming up in the queue into another order", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto("sonara-app://app/#/album/22222222-2222-4222-8222-222222222222");
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await window.getByRole("main").getByRole("row", { name: /Night Drive/ }).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Add to queue" }).click();
+    await window.getByRole("button", { name: "Queue", exact: true }).click();
+    const upNext = window.getByRole("list", { name: "Next up" });
+    await expect(upNext.getByRole("listitem")).toHaveText([/Neon Rain/, /Night Drive/]);
+    await upNext.getByRole("listitem").nth(1).dragTo(upNext.getByRole("listitem").nth(0), { targetPosition: { x: 60, y: 4 } });
+    await expect(upNext.getByRole("listitem")).toHaveText([/Night Drive/, /Neon Rain/]);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("the full-screen button opens Now Playing and closes it again", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();

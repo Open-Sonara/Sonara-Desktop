@@ -33,6 +33,12 @@ describe("parseSettings", () => {
     expect(parseSettings({ servers: [], current: "https://music.example.com" }).current).toBeNull();
   });
 
+  it("keeps hardware acceleration on unless it was turned off", () => {
+    expect(parseSettings({}).hardwareAcceleration).toBe(true);
+    expect(parseSettings({ hardwareAcceleration: "no" }).hardwareAcceleration).toBe(true);
+    expect(parseSettings({ hardwareAcceleration: false }).hardwareAcceleration).toBe(false);
+  });
+
   it("caps the zoom level", () => {
     expect(parseSettings({ zoomLevel: 40 }).zoomLevel).toBe(5);
   });

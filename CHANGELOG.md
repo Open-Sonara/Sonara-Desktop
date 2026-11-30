@@ -15,6 +15,7 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 - Lyrics follow your text size and alignment settings.
 - Playlists you may edit: drag songs into a new order; select the title or cover for **Edit details** (name, description, a picture of your own or the album mosaic); **Let's find something for your playlist** searches your library and adds songs from the playlist's page.
 - Drag songs from any list onto a playlist or Liked Songs in Your Library to add them.
+- Drag the songs coming up in the queue into another order (or onto a playlist in Your Library).
 - **Speakers**: choose which audio output this computer plays on (Settings → Playback, or the Connect menu under This computer). The choice stays on this computer; if those speakers are unplugged, Sonara plays on the default ones until they're back.
 
 ### Changed
