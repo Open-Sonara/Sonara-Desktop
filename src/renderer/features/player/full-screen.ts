@@ -1,18 +1,32 @@
 import { useUiStore } from "@/stores/ui-store";
 
-/** Now Playing over the whole screen: the view, and the window in full screen. */
-export function enterFullScreen(): void {
+/** Whether the window went full screen from Now Playing's button (closing Now Playing then leaves it too). */
+let fromNowPlaying = false;
+
+/** Opens Now Playing over the app's window (the window keeps its size). */
+export function openNowPlaying(): void {
   useUiStore.getState().setFullScreenPlayerOpen(true);
-  if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => undefined);
 }
 
-/** Back to the normal player: the view closes and the window leaves full screen. */
-export function exitFullScreen(): void {
+/** Closes Now Playing; a full screen it started ends with it. */
+export function closeNowPlaying(): void {
   useUiStore.getState().setFullScreenPlayerOpen(false);
-  if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  if (fromNowPlaying && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  fromNowPlaying = false;
 }
 
-export function toggleFullScreen(): void {
-  if (useUiStore.getState().fullScreenPlayerOpen) exitFullScreen();
-  else enterFullScreen();
+export function toggleNowPlaying(): void {
+  if (useUiStore.getState().fullScreenPlayerOpen) closeNowPlaying();
+  else openNowPlaying();
+}
+
+/** The window in full screen, or back (F11, or the button in Now Playing). */
+export function toggleWindowFullScreen(options: { fromNowPlaying?: boolean } = {}): void {
+  if (document.fullscreenElement) {
+    fromNowPlaying = false;
+    void document.exitFullscreen().catch(() => undefined);
+    return;
+  }
+  fromNowPlaying = Boolean(options.fromNowPlaying);
+  void document.documentElement.requestFullscreen?.().catch(() => undefined);
 }

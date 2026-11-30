@@ -253,17 +253,34 @@ test("notifies a new song while the window is in the background, when that's tur
   }
 });
 
-test("the full-screen button opens Now Playing and closes it again", async () => {
+test("the Now Playing button opens Now Playing in the window; full screen is its own button (and F11)", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();
+  const windowFull = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isFullScreen()));
   try {
     await signIn(window, server.origin);
     await window.goto("sonara-app://app/#/album/22222222-2222-4222-8222-222222222222");
     await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
-    await window.getByRole("button", { name: "Now Playing, full screen" }).click();
-    await expect(window.getByRole("dialog", { name: "Now Playing" })).toBeVisible();
-    await window.getByRole("dialog", { name: "Now Playing" }).getByRole("button", { name: "Exit full screen" }).click();
-    await expect(window.getByRole("dialog", { name: "Now Playing" })).toBeHidden();
+    await window.getByRole("button", { name: "Now Playing view" }).click();
+    const nowPlaying = window.getByRole("dialog", { name: "Now Playing" });
+    await expect(nowPlaying).toBeVisible();
+    await window.waitForTimeout(500);
+    expect(await windowFull()).toBe(false);
+
+    await nowPlaying.getByRole("button", { name: "Full screen", exact: true }).click();
+    await expect.poll(windowFull).toBe(true);
+    await nowPlaying.getByRole("button", { name: "Exit full screen" }).click();
+    await expect.poll(windowFull).toBe(false);
+    await expect(nowPlaying).toBeVisible();
+
+    await nowPlaying.getByRole("button", { name: "Close the Now Playing view" }).click();
+    await expect(nowPlaying).toBeHidden();
+    expect(await windowFull()).toBe(false);
+
+    await window.keyboard.press("F11");
+    await expect.poll(windowFull).toBe(true);
+    await window.keyboard.press("F11");
+    await expect.poll(windowFull).toBe(false);
   } finally {
     await app.close();
     await server.close();

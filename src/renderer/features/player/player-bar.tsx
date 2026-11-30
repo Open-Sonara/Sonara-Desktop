@@ -15,7 +15,7 @@ import { selectCanNext, selectHasQueue, usePlayerStore } from "@/stores/player-s
 import { useUiStore } from "@/stores/ui-store";
 import { useVideoStore } from "@/stores/video-store";
 import { changeVolume, setLiked } from "./actions";
-import { toggleFullScreen } from "./full-screen";
+import { toggleNowPlaying } from "./full-screen";
 import { SeekBar, ThinSlider } from "./seek-bar";
 
 const REPEAT_ORDER: RepeatMode[] = ["off", "all", "one"];
@@ -178,12 +178,12 @@ function Extras() {
       )}
       <Volume />
       <IconButton
-        label={fullScreen ? "Exit full screen" : "Now Playing, full screen"}
-        tooltip={fullScreen ? "Exit full screen (Esc)" : "Full screen"}
+        label={fullScreen ? "Close the Now Playing view" : "Now Playing view"}
+        tooltip={fullScreen ? "Close (Esc)" : "Now Playing view"}
         aria-pressed={fullScreen}
         size="sm"
         disabled={!track && !fullScreen}
-        onClick={toggleFullScreen}
+        onClick={toggleNowPlaying}
       >
         {fullScreen ? <Minimize2 className="size-4" aria-hidden /> : <Maximize2 className="size-4" aria-hidden />}
       </IconButton>

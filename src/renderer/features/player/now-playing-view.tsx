@@ -1,5 +1,5 @@
-import { ChevronDown } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { ChevronDown, Maximize, Minimize } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useDisplayedTrack } from "@/components/connect/use-remote";
 import { Artwork } from "@/components/artwork";
 import { ArtistLinks } from "@/components/track-list";
@@ -7,37 +7,39 @@ import { IconButton } from "@/components/ui";
 import { LyricsView } from "@/features/lyrics/lyrics-view";
 import { artworkUrl } from "@/lib/library/track-mapping";
 import { useUiStore } from "@/stores/ui-store";
-import { exitFullScreen } from "./full-screen";
+import { closeNowPlaying, toggleWindowFullScreen } from "./full-screen";
 import { PlayerBar } from "./player-bar";
 
-/** Now Playing over the whole window: big artwork, the lyrics beside it, the player at the bottom. Esc closes it. */
+/** Whether the window is in full screen, kept current. */
+function useWindowFullScreen(): boolean {
+  const [full, setFull] = useState(() => Boolean(document.fullscreenElement));
+  useEffect(() => {
+    const onChange = () => setFull(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  return full;
+}
+
+/**
+ * Now Playing over the app's window: big artwork, the lyrics beside it, the player at the bottom. Esc closes it (in
+ * full screen, the first Esc leaves full screen). The window goes full screen only from the button here, or F11.
+ */
 export function NowPlayingView() {
   const open = useUiStore((s) => s.fullScreenPlayerOpen);
-  const setOpen = useUiStore((s) => s.setFullScreenPlayerOpen);
   const { track, remote } = useDisplayedTrack();
-
-  const wasFullScreen = useRef(false);
+  const windowFull = useWindowFullScreen();
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") exitFullScreen();
-    };
-    // Leaving the window's full screen (Esc, F11) closes the view too.
-    const onChange = () => {
-      if (document.fullscreenElement) wasFullScreen.current = true;
-      else if (wasFullScreen.current) {
-        wasFullScreen.current = false;
-        setOpen(false);
-      }
+      if (e.key !== "Escape") return;
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+      else closeNowPlaying();
     };
     window.addEventListener("keydown", onKey);
-    document.addEventListener("fullscreenchange", onChange);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.removeEventListener("fullscreenchange", onChange);
-    };
-  }, [open, setOpen]);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
   if (!open) return null;
   const backdrop = track?.artwork_url ? artworkUrl(track.artwork_url, 512) : null;
@@ -46,10 +48,19 @@ export function NowPlayingView() {
       {backdrop && <img src={backdrop} alt="" aria-hidden className="pointer-events-none absolute inset-0 size-full scale-110 object-cover opacity-30 blur-3xl" />}
       <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/60 to-black" aria-hidden />
       <div className="app-drag relative flex h-12 shrink-0 items-center px-3">
-        <IconButton label="Close Now Playing" tooltip="Close (Esc)" onClick={exitFullScreen} className="app-no-drag">
+        <IconButton label="Close Now Playing" tooltip="Close (Esc)" onClick={closeNowPlaying} className="app-no-drag">
           <ChevronDown className="size-6" aria-hidden />
         </IconButton>
       </div>
+      <IconButton
+        label={windowFull ? "Exit full screen" : "Full screen"}
+        tooltip={windowFull ? "Exit full screen (Esc)" : "Full screen (F11)"}
+        aria-pressed={windowFull}
+        onClick={() => toggleWindowFullScreen({ fromNowPlaying: true })}
+        className="absolute right-4 top-14 z-10"
+      >
+        {windowFull ? <Minimize className="size-5" aria-hidden /> : <Maximize className="size-5" aria-hidden />}
+      </IconButton>
       <div className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-10 px-12 pb-4">
         <div className="flex min-h-0 flex-col justify-center gap-6">
           <Artwork src={track?.artwork_url} size={512} className="size-[min(52vh,36vw)] shadow-2xl shadow-black/60" />

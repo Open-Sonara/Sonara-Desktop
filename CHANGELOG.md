@@ -4,6 +4,9 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Changed
+- The Now Playing button in the player bar opens Now Playing in the window again, without making the window full screen. For full screen, use the **Full screen** button in Now Playing or press **F11**. Esc leaves full screen first, then closes Now Playing.
+
 ### Fixed
 - Music could stop playing after a few songs or an hour or so, until the app was restarted. Songs the player had stopped loading (after a skip or a seek) kept their connection to the server open, and once six were open nothing more could load. They are now closed.
 

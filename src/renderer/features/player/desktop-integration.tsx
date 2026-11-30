@@ -3,6 +3,7 @@ import { sendRemoteCommand, useDisplayedTrack, useRemoteState } from "@/componen
 import { desktop, type PlaybackCommand } from "@/desktop/api";
 import { useAppPrefs } from "@/features/settings/app-prefs";
 import { changeVolume } from "@/features/player/actions";
+import { toggleWindowFullScreen } from "@/features/player/full-screen";
 import { isTypingTarget } from "@/lib/player/shortcuts";
 import { desktopPlayback } from "@/lib/desktop/bridge";
 import { artworkUrl } from "@/lib/library/track-mapping";
@@ -64,9 +65,15 @@ export function DesktopIntegration() {
   }, [title]);
   useEffect(() => desktop().onCommand(runCommand), []);
 
-  // Ctrl+↑ and Ctrl+↓ turn the volume up and down (the player's other keys are in usePlayerShortcuts).
+  // Ctrl+↑ and Ctrl+↓ turn the volume up and down (the player's other keys are in usePlayerShortcuts); F11 puts the
+  // window in full screen and back.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "F11" && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+        event.preventDefault();
+        toggleWindowFullScreen();
+        return;
+      }
       if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
       if (isTypingTarget(event.target)) return;
       event.preventDefault();

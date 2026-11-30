@@ -45,7 +45,8 @@ const SHORTCUTS: [keys: string[], action: string][] = [
   [["Alt", "→"], "Go forward"],
   [["Ctrl", "K"], "Search"],
   [["Ctrl", "F"], "Search in a playlist or Liked Songs"],
-  [["Esc"], "Leave full screen"],
+  [["F11"], "Full screen"],
+  [["Esc"], "Leave full screen, or close Now Playing"],
 ];
 
 function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
