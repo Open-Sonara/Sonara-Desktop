@@ -1,5 +1,5 @@
 import { Clock3, Heart, MoreHorizontal, Pause, Play } from "lucide-react";
-import { Fragment, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import type { ApiTrack } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/utils/format";
@@ -10,7 +10,8 @@ import { useTrackLiked } from "@/stores/likes-store";
 import { useAppPrefs } from "@/features/settings/app-prefs";
 import { isTrackDrag, startTrackDrag } from "@/features/library/track-drag";
 import { Artwork } from "./artwork";
-import { TrackContextMenu, TrackDropdown, type MenuKit } from "./track-menu";
+import { TrackContextMenu, TrackDropdown, menuItem, type MenuKit } from "./track-menu";
+import { clickSelection, noSelection, selectAll, selectedRows, type Selection } from "./track-selection";
 
 export function ArtistLinks({ artists, className }: { artists: { id: string; name: string }[]; className?: string }) {
   return (
@@ -50,23 +51,89 @@ export interface TrackListProps {
   showArtwork?: boolean;
   /** Numbers instead of positions (an album shows track numbers). */
   numbering?: "index" | "track";
-  /** Extra menu items for a row (e.g. "Remove from this playlist"). */
-  rowMenu?: (track: ApiTrack, index: number, kit: MenuKit) => ReactNode;
-  /** Rows can be dragged to a new place (a playlist you may reorder): the row at `from` goes before or after `to`. */
-  onMove?: (from: number, to: number, place: "before" | "after") => void;
+  /** Songs can be removed (a playlist you may edit): a menu item named `removeLabel`, and Delete for the selection. */
+  onRemove?: (indexes: number[]) => void;
+  removeLabel?: string;
+  /** Rows can be dragged to a new place (a playlist you may reorder): the rows at `from` go before or after `to`. */
+  onMove?: (from: number[], to: number, place: "before" | "after") => void;
   label: string;
 }
 
 type Over = { index: number; place: "before" | "after" } | null;
 
-/** Rows of tracks: double-click (or Enter, or the play button) plays from there; right-click opens the track menu. */
-export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true, numbering = "index", rowMenu, onMove, label }: TrackListProps) {
+/**
+ * Rows of tracks: double-click (or Enter, or the play button) plays from there; right-click opens the track menu.
+ * Click selects a song, Ctrl+click adds or removes one, Shift+click selects a range, Ctrl+A all of them; the menu,
+ * dragging and Delete then act on every selected song. Esc or a click elsewhere clears the selection.
+ */
+export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true, numbering = "index", onRemove, removeLabel = "Remove", onMove, label }: TrackListProps) {
   const currentId = usePlayerStore((s) => selectCurrentEntry(s)?.track.id ?? null);
   const playing = usePlayerStore((s) => s.isPlaying);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const allowExplicit = useAppPrefs((s) => s.allowExplicit);
+  const table = useRef<HTMLDivElement>(null);
+
+  // The selection belongs to this list of songs: another list (a filter, a reorder, more loaded) starts without one.
+  const listKey = useMemo(() => tracks.map((t) => t.id).join(","), [tracks]);
+  const [selection, setSelection] = useState<Selection>(noSelection);
+  const [selectionFor, setSelectionFor] = useState(listKey);
+  if (selectionFor !== listKey) {
+    setSelectionFor(listKey);
+    setSelection(noSelection);
+  }
+  const selected = selectedRows(selection);
+  const selectedTracks = selected.map((i) => tracks[i]).filter((t): t is ApiTrack => Boolean(t));
+  const many = selected.length > 1;
+  const selectOnly = (index: number) => setSelection({ rows: new Set([index]), anchor: index });
+  // The rows an action on `index` is for: every selected song when it's one of them, otherwise just that one.
+  const rowsFor = (index: number) => (many && selection.rows.has(index) ? selected : [index]);
+
+  // A click outside the list (but not in its menus or dialogs) clears the selection.
+  const hasSelection = selection.rows.size > 0;
+  useEffect(() => {
+    if (!hasSelection) return;
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (!target || table.current?.contains(target)) return;
+      if (target.closest('[role="menu"], [role="dialog"], [data-radix-popper-content-wrapper]')) return;
+      setSelection(noSelection);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [hasSelection]);
+
+  const removeItem = (indexes: number[]) =>
+    onRemove
+      ? (kit: MenuKit) => (
+          <kit.Item className={menuItem} onSelect={() => onRemove(indexes)}>
+            {removeLabel}
+          </kit.Item>
+        )
+      : undefined;
+
+  const focusRow = (index: number) => table.current?.querySelectorAll<HTMLElement>('[role="row"][tabindex]')[index]?.focus();
+  const onRowKey = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (event.key === "Enter") onPlay(index);
+    else if (event.key === "Escape" && hasSelection) setSelection(noSelection);
+    else if (ctrl && !event.altKey && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      setSelection(selectAll(tracks.length));
+    } else if (event.key === "Delete" && onRemove) {
+      event.preventDefault();
+      onRemove(selection.rows.has(index) ? selected : [index]);
+    } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !ctrl && !event.altKey) {
+      // Up and down move through the songs; with Shift, the selection grows from where it started.
+      const next = index + (event.key === "ArrowDown" ? 1 : -1);
+      if (next < 0 || next >= tracks.length) return;
+      event.preventDefault();
+      focusRow(next);
+      setSelection((s) => clickSelection(s.anchor === null ? { rows: new Set([index]), anchor: index } : s, next, { ctrl: false, shift: event.shiftKey }));
+    }
+  };
+
   // Every row can be dragged onto a playlist in Your Library; with onMove, also to another place in this list.
-  const dragFrom = useRef<number | null>(null);
+  const dragFrom = useRef<number[] | null>(null);
   const [over, setOver] = useState<Over>(null);
   const placeFor = (event: DragEvent<HTMLElement>): "before" | "after" => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -75,7 +142,7 @@ export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true
   const columns = showAlbum ? "grid-cols-[2.5rem_minmax(0,4fr)_minmax(0,3fr)_6rem]" : "grid-cols-[2.5rem_minmax(0,1fr)_6rem]";
 
   return (
-    <div role="table" aria-label={label} className="text-sm">
+    <div ref={table} role="table" aria-label={label} className="text-sm">
       <div role="row" className={cn("grid items-center gap-4 border-b border-line px-4 pb-2 text-xs font-medium uppercase tracking-wider text-muted", columns)}>
         <span role="columnheader" className="text-right">
           #
@@ -91,27 +158,41 @@ export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true
           const current = track.id === currentId;
           const number = numbering === "track" ? (track.track_number ?? index + 1) : index + 1;
           const dropHere = over?.index === index ? over.place : null;
+          const isSelected = selection.rows.has(index);
+          const rows = rowsFor(index);
           return (
-            <TrackContextMenu key={`${track.id}-${index}`} track={track} extra={rowMenu ? (kit) => rowMenu(track, index, kit) : undefined}>
+            <TrackContextMenu key={`${track.id}-${index}`} track={track} selection={rows.length > 1 ? selectedTracks : undefined} extra={removeItem(rows)}>
               <div
                 role="row"
                 tabIndex={0}
                 aria-current={current ? "true" : undefined}
-                onDoubleClick={() => (current ? togglePlay() : onPlay(index))}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") onPlay(index);
+                aria-selected={isSelected}
+                onClick={(e) => {
+                  // Buttons and links in the row do their own thing.
+                  if ((e.target as Element).closest("a, button")) return;
+                  setSelection((s) => clickSelection(s, index, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }));
                 }}
+                onMouseDown={(e) => {
+                  if (e.shiftKey) e.preventDefault(); // no text selection on Shift+click
+                }}
+                onContextMenu={() => {
+                  if (!isSelected) selectOnly(index);
+                }}
+                onDoubleClick={() => (current ? togglePlay() : onPlay(index))}
+                onKeyDown={(e) => onRowKey(e, index)}
                 draggable
                 onDragStart={(e) => {
-                  dragFrom.current = index;
-                  startTrackDrag(e, [track]);
+                  // Dragging one of several selected songs takes all of them, in the list's order.
+                  if (!isSelected) selectOnly(index);
+                  dragFrom.current = rows;
+                  startTrackDrag(e, rows.map((i) => tracks[i]!));
                 }}
                 onDragEnd={() => {
                   dragFrom.current = null;
                   setOver(null);
                 }}
                 onDragOver={(e) => {
-                  if (!onMove || dragFrom.current === null || !isTrackDrag(e)) return;
+                  if (!onMove || dragFrom.current === null || !isTrackDrag(e) || dragFrom.current.includes(index)) return;
                   e.preventDefault();
                   e.dataTransfer.dropEffect = "move";
                   const place = placeFor(e);
@@ -124,15 +205,20 @@ export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true
                   const from = dragFrom.current;
                   dragFrom.current = null;
                   setOver(null);
-                  if (!onMove || from === null) return;
+                  if (!onMove || from === null || from.includes(index)) return;
                   e.preventDefault();
                   const place = placeFor(e);
                   // Dropping a row next to itself leaves it where it is.
-                  if (from === index || (place === "after" && from === index + 1) || (place === "before" && from === index - 1)) return;
+                  if (from.length === 1 && ((place === "after" && from[0] === index + 1) || (place === "before" && from[0] === index - 1))) return;
                   onMove(from, index, place);
                 }}
                 title={!allowExplicit && track.explicit ? "Explicit content is off in Settings" : undefined}
-                className={cn("group relative grid h-14 items-center gap-4 rounded-md px-4 [content-visibility:auto] hover:bg-hover focus-visible:bg-hover", !allowExplicit && track.explicit && "opacity-45", columns)}
+                className={cn(
+                  "group relative grid h-14 select-none items-center gap-4 rounded-md px-4 [content-visibility:auto] hover:bg-hover focus-visible:bg-hover",
+                  isSelected && "bg-active hover:bg-active focus-visible:bg-active",
+                  !allowExplicit && track.explicit && "opacity-45",
+                  columns,
+                )}
               >
                 {dropHere && <span aria-hidden className={cn("pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-brand", dropHere === "before" ? "top-0" : "bottom-0")} />}
                 <div role="cell" className="relative flex justify-end text-muted tabular-nums">
@@ -174,7 +260,8 @@ export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true
                   <span className="w-10 text-right">{formatDuration(track.duration_ms / 1000)}</span>
                   <TrackDropdown
                     track={track}
-                    extra={rowMenu ? (kit) => rowMenu(track, index, kit) : undefined}
+                    selection={rows.length > 1 ? selectedTracks : undefined}
+                    extra={removeItem(rows)}
                     trigger={
                       <button
                         type="button"

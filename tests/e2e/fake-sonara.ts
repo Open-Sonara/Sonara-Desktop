@@ -171,6 +171,8 @@ export interface FakeSonara {
   videoPreferences(): typeof VIDEO_PREFERENCES;
   /** Stream responses the server is still sending (started, neither finished nor closed by the client). */
   openStreams(): number;
+  /** Songs saved to Liked Songs (PUT /me/favorites/track/…), by id. */
+  likedTracks(): string[];
   close(): Promise<void>;
 }
 
@@ -195,6 +197,7 @@ export interface FakeSonaraOptions {
 export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {}): Promise<FakeSonara> {
   const audio = options.audioSeconds ? wav(options.audioSeconds, 44_100) : AUDIO;
   let openStreams = 0;
+  const liked = new Set<string>();
   const seen: FakeSonara["seen"] = [];
   let counter = 0;
   const newId = () => `77777777-7777-4777-8777-${String(++counter).padStart(12, "0")}`;
@@ -292,6 +295,24 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
       songs.set(id, rest);
       bump(id);
       return json(res, 200, playlistOut(id));
+    }
+    const removeEntries = /^\/api\/v1\/playlists\/([0-9a-f-]+)\/entries\/remove$/.exec(path);
+    if (removeEntries && req.method === "POST") {
+      const id = removeEntries[1]!;
+      const { entry_ids = [] } = JSON.parse(body || "{}") as { entry_ids?: string[] };
+      songs.set(
+        id,
+        (songs.get(id) ?? []).filter((e) => !entry_ids.includes(e.id)),
+      );
+      bump(id);
+      return json(res, 200, playlistOut(id));
+    }
+    const favorite = /^\/api\/v1\/me\/favorites\/track\/([0-9a-f-]+)$/.exec(path);
+    if (favorite && (req.method === "PUT" || req.method === "DELETE")) {
+      if (req.method === "PUT") liked.add(favorite[1]!);
+      else liked.delete(favorite[1]!);
+      res.writeHead(204);
+      return res.end();
     }
     if (path === "/api/v1/search") {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
@@ -418,6 +439,7 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     playlistDescription: (name) => descriptions.get(idFor(name) ?? ""),
     videoPreferences: () => videoPreferences,
     openStreams: () => openStreams,
+    likedTracks: () => [...liked],
     close: () =>
       new Promise((done) => {
         server.closeAllConnections();

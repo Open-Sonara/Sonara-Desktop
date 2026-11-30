@@ -6,7 +6,6 @@ import { ActionRow, CollectionHeader, Dot, Page, PageError, PageSkeleton } from 
 import { ListFilter } from "@/components/list-filter";
 import { matchesFilter } from "@/features/library/track-filter";
 import { TrackList } from "@/components/track-list";
-import { menuItem } from "@/components/track-menu";
 import { Button } from "@/components/ui";
 import { EntryMoreButton, SaveToLibraryButton } from "@/features/library/library-entry";
 import { PlaylistDetailsDialog } from "@/features/library/playlist-details-dialog";
@@ -51,35 +50,40 @@ export function PlaylistPage({ id }: { id: string }) {
   const canReorder = (p.access?.can_reorder ?? p.is_owner) && p.kind !== "smart" && !entries.hasNextPage;
   const entriesKey = [...queryKeys.playlist(id), "entries"];
 
-  // Drag a song to a new place: shown at once, then saved; if the playlist changed meanwhile, it reloads.
-  const move = async (from: number, to: number, place: "before" | "after") => {
-    const moved = rows[from];
+  // Drag songs to a new place (several selected ones keep their order): shown at once, then saved; if the playlist
+  // changed meanwhile, it reloads.
+  const move = async (from: number[], to: number, place: "before" | "after") => {
+    const moving = from.map((i) => rows[i]).filter((e): e is PlaylistEntry => Boolean(e));
     const target = rows[to];
-    if (!moved || !target) return;
+    if (moving.length === 0 || !target || moving.some((e) => e.id === target.id)) return;
+    const ids = new Set(moving.map((e) => e.id));
     queryClient.setQueryData<InfiniteData<Paginated<PlaylistEntry>>>(entriesKey, (data) => {
       if (!data) return data;
-      const all = data.pages.flatMap((page) => page.items).filter((e) => e.id !== moved.id);
+      const all = data.pages.flatMap((page) => page.items).filter((e) => !ids.has(e.id));
       const at = all.findIndex((e) => e.id === target.id);
-      all.splice(place === "before" ? at : at + 1, 0, moved);
+      all.splice(place === "before" ? at : at + 1, 0, ...moving);
       return { ...data, pages: data.pages.map((page, i) => ({ ...page, items: i === 0 ? all : [] })) };
     });
     try {
-      const saved = await playlistsApi.reorder(id, { entry_ids: [moved.id], [place === "before" ? "before_entry_id" : "after_entry_id"]: target.id, expected_version: p.version });
+      const saved = await playlistsApi.reorder(id, { entry_ids: moving.map((e) => e.id), [place === "before" ? "before_entry_id" : "after_entry_id"]: target.id, expected_version: p.version });
       queryClient.setQueryData(queryKeys.playlist(id), saved);
     } catch (error) {
-      toast.error(errorMessage(error, "Couldn’t move the song."));
+      toast.error(errorMessage(error, moving.length === 1 ? "Couldn’t move the song." : "Couldn’t move the songs."));
       await queryClient.invalidateQueries({ queryKey: queryKeys.playlist(id) });
     }
   };
 
-  const remove = async (entry: PlaylistEntry | undefined) => {
-    if (!entry) return;
+  const remove = async (removing: PlaylistEntry[]) => {
+    if (removing.length === 0) return;
     try {
-      await playlistsApi.removeEntries(id, [entry.id]);
+      await playlistsApi.removeEntries(
+        id,
+        removing.map((e) => e.id),
+      );
       await queryClient.invalidateQueries({ queryKey: queryKeys.playlist(id) });
-      toast.success(`Removed from ${p.name}`);
+      toast.success(removing.length === 1 ? `Removed from ${p.name}` : `Removed ${removing.length} songs from ${p.name}`);
     } catch (error) {
-      toast.error(errorMessage(error, "Couldn’t remove it from the playlist."));
+      toast.error(errorMessage(error, removing.length === 1 ? "Couldn’t remove it from the playlist." : "Couldn’t remove them from the playlist."));
     }
   };
 
@@ -124,15 +128,8 @@ export function PlaylistPage({ id }: { id: string }) {
           tracks={visibleTracks}
           onPlay={(i) => playTracks(tracks, rows.indexOf(visible[i]!), context)}
           onMove={canReorder && visible === rows ? (from, to, place) => void move(from, to, place) : undefined}
-          rowMenu={
-            canRemove
-              ? (_track, index, kit) => (
-                  <kit.Item className={menuItem} onSelect={() => void remove(visible[index])}>
-                    Remove from this playlist
-                  </kit.Item>
-                )
-              : undefined
-          }
+          onRemove={canRemove ? (indexes) => void remove(indexes.map((i) => visible[i]).filter((e): e is PlaylistEntry => Boolean(e))) : undefined}
+          removeLabel="Remove from this playlist"
         />
       )}
       {entries.hasNextPage && (

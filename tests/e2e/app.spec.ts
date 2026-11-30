@@ -431,6 +431,108 @@ test("right-click on Home: a mix, a recently played album and a song", async () 
   }
 });
 
+test("selects several songs with Ctrl and Shift, then adds, likes, moves and removes them together", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    const library = window.getByRole("complementary", { name: "Your Library" });
+    await library.getByRole("button", { name: "Create" }).click();
+    await window.getByRole("menuitem", { name: "Playlist" }).click();
+    await window.getByRole("dialog").getByLabel("Name").fill("Mixtape");
+    await window.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+    await expect(window.getByRole("heading", { name: "Mixtape", level: 1 })).toBeVisible();
+
+    await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+    const album = window.getByRole("table", { name: "Songs on City Lights" });
+    const title = (name: string) => album.getByText(name, { exact: true });
+    const selected = album.locator('[role="row"][aria-selected="true"]');
+    const addTo = async (playlist: string) => {
+      await window.getByRole("menuitem", { name: "Add to playlist" }).hover();
+      // With the keyboard: the last toast can cover the submenu at the bottom of the small test window.
+      await window.getByRole("menuitem", { name: playlist }).press("Enter");
+    };
+
+    // One song, then a range with Shift: the menu is for both.
+    await title("Neon Rain").click();
+    await title("Neon Rain").click({ button: "right" });
+    await addTo("Mixtape");
+    await expect.poll(() => server.playlistTitles("Mixtape")).toEqual(["Neon Rain"]);
+    await title("Night Drive").click();
+    await title("Neon Rain").click({ modifiers: ["Shift"] });
+    await expect(selected).toHaveCount(2);
+    await title("Night Drive").click({ button: "right" });
+    await expect(window.getByText("2 songs selected")).toBeVisible();
+    await expect(window.getByRole("menuitem", { name: "Play next" })).toBeVisible();
+    await addTo("Mixtape");
+    await expect.poll(() => server.playlistTitles("Mixtape")).toEqual(["Neon Rain", "Night Drive", "Neon Rain"]);
+
+    // Ctrl+click takes a song out (and puts it back); Esc clears.
+    await title("Night Drive").click({ modifiers: ["Control"] });
+    await expect(selected).toHaveCount(1);
+    await window.keyboard.press("Escape");
+    await expect(selected).toHaveCount(0);
+    await title("Night Drive").click({ modifiers: ["Control"] });
+    await title("Neon Rain").click({ modifiers: ["Control"] });
+    await title("Neon Rain").click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Save to Liked Songs" }).click();
+    await expect.poll(() => server.likedTracks().sort()).toEqual([...TRACK_IDS].sort());
+
+    // In the playlist: drag two selected songs to the top, then remove two with Delete.
+    await library.getByRole("link", { name: /Mixtape/ }).click();
+    const playlist = window.getByRole("table", { name: "Songs in Mixtape" });
+    const rows = playlist.locator('[role="row"][aria-selected]');
+    await expect(rows).toHaveCount(3);
+    await rows.nth(1).getByText("Night Drive", { exact: true }).click();
+    await rows.nth(2).getByText("Neon Rain", { exact: true }).click({ modifiers: ["Shift"] });
+    await rows.nth(1).dragTo(rows.nth(0), { targetPosition: { x: 60, y: 4 } });
+    await expect.poll(() => server.playlistTitles("Mixtape")).toEqual(["Night Drive", "Neon Rain", "Neon Rain"]);
+    await expect(rows.nth(0)).toContainText("Night Drive");
+    await rows.nth(1).getByText("Neon Rain", { exact: true }).click();
+    await rows.nth(2).getByText("Neon Rain", { exact: true }).click({ modifiers: ["Shift"] });
+    await window.keyboard.press("Delete");
+    await expect.poll(() => server.playlistTitles("Mixtape")).toEqual(["Night Drive"]);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("selects songs coming up in the queue to play them next or remove them", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await window.getByRole("complementary", { name: "Your Library" }).getByRole("link", { name: /City Lights/ }).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Add to queue" }).click();
+    await window.getByRole("button", { name: "Queue", exact: true }).click();
+    const upNext = window.getByRole("list", { name: "Next up" });
+    const items = upNext.getByRole("listitem");
+    await expect(items).toHaveText([/Neon Rain/, /Night Drive/, /Neon Rain/]);
+
+    await items.nth(1).click();
+    await items.nth(2).click({ modifiers: ["Shift"] });
+    await expect(upNext.locator('li[aria-selected="true"]')).toHaveCount(2);
+    await items.nth(2).click({ button: "right" });
+    await expect(window.getByText("2 songs selected")).toBeVisible();
+    await window.getByRole("menuitem", { name: "Play next" }).click();
+    await expect(items).toHaveText([/Night Drive/, /Neon Rain/, /Neon Rain/]);
+
+    await items.nth(0).click();
+    await items.nth(2).click({ modifiers: ["Control"] });
+    await window.keyboard.press("Delete");
+    await expect(items).toHaveText([/Neon Rain/]);
+    await items.nth(0).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Remove from queue" }).click();
+    await expect(window.getByText("Nothing after this song.")).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("double-clicking an entry in Your Library plays it", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();

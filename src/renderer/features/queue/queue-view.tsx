@@ -1,41 +1,75 @@
 import { X } from "lucide-react";
-import { useRef, useState, type DragEvent } from "react";
+import { ContextMenu } from "radix-ui";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useRemoteDevice } from "@/components/connect/use-remote";
 import { Artwork } from "@/components/artwork";
 import { EqualizerBars } from "@/components/track-list";
+import { AddToPlaylistSub, menuContent, menuItem, menuSeparator, toggleLikedAll, useAllLiked } from "@/components/track-menu";
+import { clickSelection, noSelection, selectAll, selectedRows, type Selection } from "@/components/track-selection";
 import { Button, IconButton } from "@/components/ui";
 import { isTrackDrag, startTrackDrag } from "@/features/library/track-drag";
 import { artistNames, type QueueEntry } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
+import { navigate } from "@/router";
 import { selectCurrentEntry, usePlayerStore } from "@/stores/player-store";
-import { dropIndex, type DropPlace } from "./drop-index";
+import type { DropPlace } from "./drop-index";
+import { moveQueueEntries, removeQueueEntries } from "./move-entries";
 
 type Place = DropPlace;
 
-interface RowDrag {
-  draggable: boolean;
-  over: Place | null;
-  onDragStart: (event: DragEvent) => void;
-  onDragEnd: () => void;
-  onDragOver: (event: DragEvent<HTMLElement>) => void;
-  onDrop: (event: DragEvent<HTMLElement>) => void;
+interface RowProps {
+  entry: QueueEntry;
+  index: number;
+  current: boolean;
+  selected?: boolean;
+  over?: Place | null;
+  /** Up next only: selecting, dragging and keys. */
+  handlers?: {
+    draggable: boolean;
+    onClick: (event: MouseEvent) => void;
+    onContextMenu: () => void;
+    onKeyDown: (event: KeyboardEvent) => void;
+    onDragStart: (event: DragEvent) => void;
+    onDragEnd: () => void;
+    onDragOver: (event: DragEvent<HTMLElement>) => void;
+    onDrop: (event: DragEvent<HTMLElement>) => void;
+  };
 }
 
-function Row({ entry, index, current, drag }: { entry: QueueEntry; index: number; current: boolean; drag?: RowDrag }) {
+/** A queue row; other props (from the right-click menu around it) go to its element. */
+function Row({ entry, index, current, selected = false, over = null, handlers, ...menuProps }: RowProps & Omit<HTMLAttributes<HTMLLIElement>, keyof RowProps>) {
   const jumpTo = usePlayerStore((s) => s.jumpTo);
   const remove = usePlayerStore((s) => s.removeFromQueue);
   const playing = usePlayerStore((s) => s.isPlaying);
   return (
     <li
-      className="group relative flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-hover"
-      draggable={drag?.draggable}
-      onDragStart={drag?.onDragStart}
-      onDragEnd={drag?.onDragEnd}
-      onDragOver={drag?.onDragOver}
-      onDrop={drag?.onDrop}
+      {...menuProps}
+      className={cn("group relative flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-hover", selected && "bg-active hover:bg-active")}
+      aria-selected={handlers ? selected : undefined}
+      draggable={handlers?.draggable}
+      onContextMenu={(event) => {
+        handlers?.onContextMenu();
+        menuProps.onContextMenu?.(event);
+      }}
+      onDragStart={handlers?.onDragStart}
+      onDragEnd={handlers?.onDragEnd}
+      onDragOver={handlers?.onDragOver}
+      onDrop={handlers?.onDrop}
     >
-      {drag?.over && <span aria-hidden className={cn("pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-brand", drag.over === "before" ? "top-0" : "bottom-0")} />}
-      <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onDoubleClick={() => jumpTo(index)} onKeyDown={(e) => e.key === "Enter" && jumpTo(index)}>
+      {over && <span aria-hidden className={cn("pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-brand", over === "before" ? "top-0" : "bottom-0")} />}
+      <button
+        type="button"
+        className="flex min-w-0 flex-1 select-none items-center gap-3 text-left"
+        onClick={handlers?.onClick}
+        onMouseDown={(e) => {
+          if (e.shiftKey) e.preventDefault(); // no text selection on Shift+click
+        }}
+        onDoubleClick={() => jumpTo(index)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") jumpTo(index);
+          else handlers?.onKeyDown(e);
+        }}
+      >
         <Artwork src={entry.track.artwork_url} size={64} className="size-10" />
         <span className="grid min-w-0">
           <span className={cn("flex items-center gap-2 truncate text-[14px]", current ? "text-brand" : "text-fg")}>
@@ -54,50 +88,144 @@ function Row({ entry, index, current, drag }: { entry: QueueEntry; index: number
   );
 }
 
-/** What plays now and next. Double-click a song to play it; drag the songs coming up into another order. */
+/** Right-click on songs coming up: play them next, remove them, add them to a playlist or Liked Songs, go to them. */
+function QueueMenu({ entries, children }: { entries: QueueEntry[]; children: ReactNode }) {
+  const tracks = entries.map((e) => e.track);
+  const allLiked = useAllLiked(tracks);
+  const uids = entries.map((e) => e.uid);
+  const one = entries.length === 1 ? entries[0]!.track : null;
+  return (
+    <ContextMenu.Root modal={false}>
+      <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className={menuContent} collisionPadding={8}>
+          {!one && <ContextMenu.Label className="px-2.5 pb-1 pt-1.5 text-xs font-semibold text-muted">{entries.length} songs selected</ContextMenu.Label>}
+          <ContextMenu.Item className={menuItem} onSelect={() => moveQueueEntries(usePlayerStore.getState, uids, null)}>
+            Play next
+          </ContextMenu.Item>
+          <ContextMenu.Item className={menuItem} onSelect={() => removeQueueEntries(usePlayerStore.getState, uids)}>
+            Remove from queue
+          </ContextMenu.Item>
+          <ContextMenu.Separator className={menuSeparator} />
+          <AddToPlaylistSub kit={ContextMenu} trackIds={tracks.map((t) => t.id)} />
+          <ContextMenu.Item className={menuItem} onSelect={() => toggleLikedAll(tracks, allLiked)}>
+            {allLiked ? "Remove from Liked Songs" : "Save to Liked Songs"}
+          </ContextMenu.Item>
+          {one && (one.album || one.artists.length > 0) && <ContextMenu.Separator className={menuSeparator} />}
+          {one?.album && (
+            <ContextMenu.Item className={menuItem} onSelect={() => navigate(`/album/${one.album!.id}`)}>
+              Go to album
+            </ContextMenu.Item>
+          )}
+          {one?.artists.map((a) => (
+            <ContextMenu.Item key={a.id} className={menuItem} onSelect={() => navigate(`/artist/${a.id}`)}>
+              <span className="truncate">Go to {one.artists.length > 1 ? a.name : "artist"}</span>
+            </ContextMenu.Item>
+          ))}
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  );
+}
+
+/**
+ * What plays now and next. Double-click a song to play it. Songs coming up can be selected (click, Ctrl+click,
+ * Shift+click, Ctrl+A), dragged into another order together, played next or removed (right-click, or Delete).
+ */
 export function QueueView() {
   const queue = usePlayerStore((s) => s.queue);
   const index = usePlayerStore((s) => s.index);
   const current = usePlayerStore(selectCurrentEntry);
   const clear = usePlayerStore((s) => s.clearQueue);
-  const move = usePlayerStore((s) => s.moveInQueue);
   const remote = useRemoteDevice();
-  const dragFrom = useRef<number | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const upNext = useMemo(() => (index >= 0 ? queue.slice(index + 1) : queue), [queue, index]);
+
+  // The selection is of songs coming up (by position there); a changed queue starts without one.
+  const listKey = upNext.map((e) => e.uid).join(",");
+  const [selection, setSelection] = useState<Selection>(noSelection);
+  const [selectionFor, setSelectionFor] = useState(listKey);
+  if (selectionFor !== listKey) {
+    setSelectionFor(listKey);
+    setSelection(noSelection);
+  }
+  const selected = selectedRows(selection);
+  const hasSelection = selected.length > 0;
+  useEffect(() => {
+    if (!hasSelection) return;
+    const onDown = (event: globalThis.MouseEvent) => {
+      const target = event.target as Element | null;
+      if (!target || list.current?.contains(target) || target.closest('[role="menu"], [role="dialog"], [data-radix-popper-content-wrapper]')) return;
+      setSelection(noSelection);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [hasSelection]);
+
+  const dragFrom = useRef<string[] | null>(null);
   const [over, setOver] = useState<{ index: number; place: Place } | null>(null);
-  const upNext = index >= 0 ? queue.slice(index + 1) : queue;
   if (queue.length === 0) return <p className="px-4 py-10 text-center text-sm text-muted">The queue is empty. Play something, or add songs with Add to queue.</p>;
 
+  // Songs an action on row `i` is for: every selected song when it's one of them, otherwise just that one.
+  const rowsFor = (i: number) => (selected.length > 1 && selection.rows.has(i) ? selected : [i]);
+  const uidsOf = (rows: number[]) => rows.map((i) => upNext[i]!.uid);
   const placeFor = (event: DragEvent<HTMLElement>): Place => {
     const rect = event.currentTarget.getBoundingClientRect();
     return event.clientY - rect.top < rect.height / 2 ? "before" : "after";
   };
-  const dragFor = (entry: QueueEntry, at: number): RowDrag => ({
-    draggable: true,
-    over: over?.index === at ? over.place : null,
+  const focusRow = (i: number) => list.current?.querySelectorAll<HTMLElement>("li > button")[i]?.focus();
+
+  const handlersFor = (entry: QueueEntry, i: number): RowProps["handlers"] => ({
+    // While another device plays, this is only the queue as last seen here: it can't be changed.
+    draggable: !remote,
+    onClick: (event) => setSelection((s) => clickSelection(s, i, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey })),
+    onContextMenu: () => {
+      if (!selection.rows.has(i)) setSelection({ rows: new Set([i]), anchor: i });
+    },
+    onKeyDown: (event) => {
+      const ctrl = event.ctrlKey || event.metaKey;
+      if (event.key === "Escape" && hasSelection) setSelection(noSelection);
+      else if (ctrl && !event.altKey && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        setSelection(selectAll(upNext.length));
+      } else if (event.key === "Delete" && !remote) {
+        event.preventDefault();
+        removeQueueEntries(usePlayerStore.getState, uidsOf(selection.rows.has(i) ? selected : [i]));
+      } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !ctrl && !event.altKey) {
+        const next = i + (event.key === "ArrowDown" ? 1 : -1);
+        if (next < 0 || next >= upNext.length) return;
+        event.preventDefault();
+        focusRow(next);
+        setSelection((s) => clickSelection(s.anchor === null ? { rows: new Set([i]), anchor: i } : s, next, { ctrl: false, shift: event.shiftKey }));
+      }
+    },
     onDragStart: (event) => {
-      dragFrom.current = at;
-      startTrackDrag(event, [entry.track]);
+      const rows = rowsFor(i);
+      if (!selection.rows.has(i)) setSelection({ rows: new Set([i]), anchor: i });
+      dragFrom.current = uidsOf(rows);
+      startTrackDrag(
+        event,
+        rows.map((r) => upNext[r]!.track),
+      );
     },
     onDragEnd: () => {
       dragFrom.current = null;
       setOver(null);
     },
     onDragOver: (event) => {
-      // While another device plays, this is only the queue as last seen here: it can't be reordered.
-      if (remote || dragFrom.current === null || !isTrackDrag(event)) return;
+      if (remote || dragFrom.current === null || !isTrackDrag(event) || dragFrom.current.includes(entry.uid)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
       const place = placeFor(event);
-      if (over?.index !== at || over.place !== place) setOver({ index: at, place });
+      if (over?.index !== i || over.place !== place) setOver({ index: i, place });
     },
     onDrop: (event) => {
-      const from = dragFrom.current;
+      const uids = dragFrom.current;
       dragFrom.current = null;
       setOver(null);
-      if (remote || from === null) return;
+      if (remote || uids === null || uids.includes(entry.uid)) return;
       event.preventDefault();
-      const to = dropIndex(from, at, placeFor(event));
-      if (to !== from) move(from, to);
+      moveQueueEntries(usePlayerStore.getState, uids, { uid: entry.uid, place: placeFor(event) });
     },
   });
 
@@ -128,10 +256,27 @@ export function QueueView() {
         {upNext.length === 0 ? (
           <p className="px-2 py-3 text-[13px] text-muted">Nothing after this song.</p>
         ) : (
-          <ul aria-label="Next up">
-            {upNext.map((entry, i) => (
-              <Row key={entry.uid} entry={entry} index={index + 1 + i} current={false} drag={dragFor(entry, index + 1 + i)} />
-            ))}
+          <ul ref={list} aria-label="Next up">
+            {upNext.map((entry, i) => {
+              const row = (
+                <Row
+                  key={entry.uid}
+                  entry={entry}
+                  index={index + 1 + i}
+                  current={false}
+                  selected={selection.rows.has(i)}
+                  over={over?.index === i ? over.place : null}
+                  handlers={handlersFor(entry, i)}
+                />
+              );
+              return remote ? (
+                row
+              ) : (
+                <QueueMenu key={entry.uid} entries={rowsFor(i).map((r) => upNext[r]!)}>
+                  {row}
+                </QueueMenu>
+              );
+            })}
           </ul>
         )}
       </section>

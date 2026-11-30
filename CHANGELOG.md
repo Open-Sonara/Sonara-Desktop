@@ -8,6 +8,8 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 - Right-click the mixes and recently played on Home, and the albums, artists and playlists in Search and on artist pages: play, shuffle, play next, add to queue, add to a playlist (or a new one named after it), save a mix as a playlist, save to or remove from Your Library, download, start an artist radio, go to the artist. A mix’s page has the same menu behind its **…** button.
 - Right-click a song on Home for the song menu.
 - Your Library’s menu can also play an entry next, add it to the queue or add its songs to a playlist.
+- Select several songs in a list: click one, **Ctrl+click** to add or remove songs, **Shift+click** to select a range, **Ctrl+A** for all (Shift+↑/↓ also grows the selection). Right-click, the **…** button, dragging and **Delete** (in a playlist you may edit) then act on all of them: play next, add to the queue, add to a playlist, save to Liked Songs, move them together in a playlist, remove them. Esc or a click elsewhere clears the selection.
+- The same in the queue: select songs coming up, then drag them into another order together, or right-click to play them next, remove them, add them to a playlist or Liked Songs, or go to the album or artist. **Delete** removes them.
 
 ## [0.3.2] - 2026-11-30
 

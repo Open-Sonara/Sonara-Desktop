@@ -12,7 +12,7 @@ import { useLibraryDialog } from "@/features/library/library-actions";
 import { useAppPrefs } from "@/features/settings/app-prefs";
 import { openTrackVideo } from "@/features/video/open-video";
 import { navigate } from "@/router";
-import { useTrackLiked } from "@/stores/likes-store";
+import { useLikesStore, useTrackLiked } from "@/stores/likes-store";
 
 export type MenuKit = typeof ContextMenu | typeof DropdownMenu;
 type Kit = MenuKit;
@@ -131,28 +131,78 @@ export function TrackMenuItems({ kit, track, extra }: { kit: Kit; track: ApiTrac
   );
 }
 
-/** Right-click on a track row. */
-export function TrackContextMenu({ track, children, extra }: { track: ApiTrack; children: ReactNode; extra?: ExtraItems }) {
+/** A song as far as liking it goes (from a list or the queue). */
+type Likeable = { id: string; liked?: boolean | null };
+
+/** Saves the songs to Liked Songs, or removes them when all of them are liked already. */
+export function toggleLikedAll(tracks: Likeable[], allLiked: boolean): void {
+  const changing = tracks.filter((t) => isLiked(t) === allLiked);
+  for (const t of changing) void setLiked(t.id, !allLiked);
+  const count = changing.length === 1 ? "1 song" : `${changing.length} songs`;
+  toast.success(allLiked ? `Removed ${count} from Liked Songs` : `Saved ${count} to Liked Songs`);
+}
+
+function isLiked(track: Likeable): boolean {
+  return useLikesStore.getState().tracks[track.id] ?? track.liked ?? false;
+}
+
+/** What can be done with several selected songs at once. */
+/** Whether every one of the songs is in Liked Songs (kept current). */
+export function useAllLiked(tracks: Likeable[]): boolean {
+  return useLikesStore((s) => tracks.every((t) => s.tracks[t.id] ?? t.liked ?? false));
+}
+
+export function SelectionMenuItems({ kit, tracks, extra }: { kit: Kit; tracks: ApiTrack[]; extra?: ExtraItems }) {
+  const allLiked = useAllLiked(tracks);
+  return (
+    <>
+      <kit.Label className="px-2.5 pb-1 pt-1.5 text-xs font-semibold text-muted">{tracks.length} songs selected</kit.Label>
+      <kit.Item className={menuItem} onSelect={() => playNext(tracks)}>
+        Play next
+      </kit.Item>
+      <kit.Item className={menuItem} onSelect={() => addToQueue(tracks)}>
+        Add to queue
+      </kit.Item>
+      <kit.Separator className={menuSeparator} />
+      <AddToPlaylistSub kit={kit} trackIds={tracks.map((t) => t.id)} />
+      <kit.Item className={menuItem} onSelect={() => toggleLikedAll(tracks, allLiked)}>
+        {allLiked ? "Remove from Liked Songs" : "Save to Liked Songs"}
+      </kit.Item>
+      {extra?.(kit)}
+    </>
+  );
+}
+
+/** Right-click on a track row; with `selection` (more than one song), the menu is for all of them. */
+export function TrackContextMenu({ track, children, extra, selection }: { track: ApiTrack; children: ReactNode; extra?: ExtraItems; selection?: ApiTrack[] }) {
   return (
     <ContextMenu.Root modal={false}>
       <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content className={menuContent} collisionPadding={8}>
-          <TrackMenuItems kit={ContextMenu} track={track} extra={extra} />
+          {selection && selection.length > 1 ? (
+            <SelectionMenuItems kit={ContextMenu} tracks={selection} extra={extra} />
+          ) : (
+            <TrackMenuItems kit={ContextMenu} track={track} extra={extra} />
+          )}
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu.Root>
   );
 }
 
-/** The "…" button's menu for a track. */
-export function TrackDropdown({ track, trigger, extra }: { track: ApiTrack; trigger: ReactNode; extra?: ExtraItems }) {
+/** The "…" button's menu for a track (for all selected songs when it's one of several selected). */
+export function TrackDropdown({ track, trigger, extra, selection }: { track: ApiTrack; trigger: ReactNode; extra?: ExtraItems; selection?: ApiTrack[] }) {
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className={menuContent} align="end" collisionPadding={8}>
-          <TrackMenuItems kit={DropdownMenu} track={track} extra={extra} />
+          {selection && selection.length > 1 ? (
+            <SelectionMenuItems kit={DropdownMenu} tracks={selection} extra={extra} />
+          ) : (
+            <TrackMenuItems kit={DropdownMenu} track={track} extra={extra} />
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
