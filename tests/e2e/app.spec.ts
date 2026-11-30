@@ -164,6 +164,15 @@ test("fills a playlist: songs dropped on it, found from its page, dragged into o
     await expect(details).toBeHidden();
     await expect(window.getByText("For the long way home")).toBeVisible();
     expect(server.playlistDescription("Mix")).toBe("For the long way home");
+
+    // Ctrl+F searches in the playlist; Esc shows every song again.
+    await window.getByRole("main").click({ position: { x: 5, y: 5 } });
+    await window.keyboard.press("Control+f");
+    await window.getByRole("searchbox", { name: "Search in playlist" }).fill("neon");
+    await expect(songs.getByRole("row")).toHaveCount(2);
+    await expect(songs.getByRole("row").nth(1)).toContainText("Neon Rain");
+    await window.keyboard.press("Escape");
+    await expect(songs.getByRole("row")).toHaveCount(3);
   } finally {
     await app.close();
     await server.close();

@@ -1,6 +1,9 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Heart } from "lucide-react";
 import { ActionRow, CollectionHeader, Dot, Page, PageError, PageSkeleton } from "@/components/page";
+import { ListFilter } from "@/components/list-filter";
+import { matchesFilter } from "@/features/library/track-filter";
 import { TrackList } from "@/components/track-list";
 import { Button } from "@/components/ui";
 import { EntryMoreButton } from "@/features/library/library-entry";
@@ -22,10 +25,13 @@ export function LikedPage() {
     getNextPageParam: (last) => last.next_cursor ?? null,
   });
   const { playing, current, toggle } = useCollectionPlaying("liked", null);
+  const [filter, setFilter] = useState("");
   if (liked.isPending) return <PageSkeleton />;
   if (liked.isError) return <PageError error={liked.error} onRetry={() => void liked.refetch()} what="Your Liked Songs" />;
   const tracks = liked.data.pages.flatMap((p) => p.items.map((i) => i.track)).filter(Boolean);
   const context = { type: "liked", id: null };
+  // Searching shows the matching songs; playing one still plays Liked Songs from there.
+  const visible = filter.trim() ? tracks.filter((t) => matchesFilter(t, filter)) : tracks;
   return (
     <Page label="Liked Songs">
       <CollectionHeader
@@ -56,11 +62,14 @@ export function LikedPage() {
       >
         <DownloadButton kind="liked" id={null} name="Liked Songs" artworkUrl={null} />
         <EntryMoreButton libraryKey="liked" title="Liked Songs" />
+        {tracks.length > 0 && <ListFilter value={filter} onChange={setFilter} label="Search in Liked Songs" />}
       </ActionRow>
       {tracks.length === 0 ? (
         <p className="px-4 py-6 text-sm text-muted">Songs you like show up here. Use the heart next to a song.</p>
+      ) : visible.length === 0 ? (
+        <p className="px-4 py-6 text-sm text-muted">No liked songs match “{filter.trim()}”{liked.hasNextPage ? " in the songs loaded so far" : ""}.</p>
       ) : (
-        <TrackList label="Liked Songs" tracks={tracks} onPlay={(i) => playTracks(tracks, i, context)} />
+        <TrackList label="Liked Songs" tracks={visible} onPlay={(i) => playTracks(tracks, tracks.indexOf(visible[i]!), context)} />
       )}
       {liked.hasNextPage && (
         <div className="mt-6 flex justify-center">

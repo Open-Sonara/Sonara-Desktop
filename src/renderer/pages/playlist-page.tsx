@@ -3,6 +3,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { CoverGrid } from "@/components/artwork";
 import { ActionRow, CollectionHeader, Dot, Page, PageError, PageSkeleton } from "@/components/page";
+import { ListFilter } from "@/components/list-filter";
+import { matchesFilter } from "@/features/library/track-filter";
 import { TrackList } from "@/components/track-list";
 import { menuItem } from "@/components/track-menu";
 import { Button } from "@/components/ui";
@@ -31,6 +33,7 @@ export function PlaylistPage({ id }: { id: string }) {
   });
   const { playing, current, toggle } = useCollectionPlaying("playlist", id);
   const [editing, setEditing] = useState(false);
+  const [filter, setFilter] = useState("");
   if (playlist.isPending || entries.isPending) return <PageSkeleton />;
   if (playlist.isError) return <PageError error={playlist.error} onRetry={() => void playlist.refetch()} what="This playlist" />;
   if (entries.isError) return <PageError error={entries.error} onRetry={() => void entries.refetch()} what="This playlist" />;
@@ -38,6 +41,9 @@ export function PlaylistPage({ id }: { id: string }) {
   const p = playlist.data;
   const rows = entries.data.pages.flatMap((page) => page.items).filter((e) => e.track);
   const tracks = rows.map((e) => e.track!) as ApiTrack[];
+  // Searching in the playlist shows the matching songs; playing one still plays the playlist from there.
+  const visible = filter.trim() ? rows.filter((e) => matchesFilter(e.track!, filter)) : rows;
+  const visibleTracks = visible.map((e) => e.track!) as ApiTrack[];
   const context = { type: "playlist", id };
   const canRemove = p.access?.can_remove ?? p.is_owner;
   const canEdit = p.access?.can_edit ?? p.is_owner;
@@ -66,8 +72,7 @@ export function PlaylistPage({ id }: { id: string }) {
     }
   };
 
-  const remove = async (index: number) => {
-    const entry = rows[index];
+  const remove = async (entry: PlaylistEntry | undefined) => {
     if (!entry) return;
     try {
       await playlistsApi.removeEntries(id, [entry.id]);
@@ -107,19 +112,22 @@ export function PlaylistPage({ id }: { id: string }) {
         {!p.is_owner && <SaveToLibraryButton type="playlist" id={id} title={p.name} />}
         <DownloadButton kind="playlist" id={id} name={p.name} artworkUrl={p.artwork_url ?? p.cover_urls[0] ?? null} />
         <EntryMoreButton libraryKey={`playlist:${id}`} title={p.name} />
+        {tracks.length > 0 && <ListFilter value={filter} onChange={setFilter} label="Search in playlist" />}
       </ActionRow>
       {tracks.length === 0 ? (
         <p className="px-4 py-6 text-sm text-muted">This playlist is empty.{canAdd ? " Find songs below, drag them here from any list, or use “Add to playlist” in a song’s menu." : ""}</p>
+      ) : visible.length === 0 ? (
+        <p className="px-4 py-6 text-sm text-muted">No songs in this playlist match “{filter.trim()}”.</p>
       ) : (
         <TrackList
           label={`Songs in ${p.name}`}
-          tracks={tracks}
-          onPlay={(i) => playTracks(tracks, i, context)}
-          onMove={canReorder ? (from, to, place) => void move(from, to, place) : undefined}
+          tracks={visibleTracks}
+          onPlay={(i) => playTracks(tracks, rows.indexOf(visible[i]!), context)}
+          onMove={canReorder && visible === rows ? (from, to, place) => void move(from, to, place) : undefined}
           rowMenu={
             canRemove
               ? (_track, index, kit) => (
-                  <kit.Item className={menuItem} onSelect={() => void remove(index)}>
+                  <kit.Item className={menuItem} onSelect={() => void remove(visible[index])}>
                     Remove from this playlist
                   </kit.Item>
                 )

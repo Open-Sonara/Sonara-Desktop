@@ -44,6 +44,7 @@ const SHORTCUTS: [keys: string[], action: string][] = [
   [["Alt", "←"], "Go back"],
   [["Alt", "→"], "Go forward"],
   [["Ctrl", "K"], "Search"],
+  [["Ctrl", "F"], "Search in a playlist or Liked Songs"],
   [["Esc"], "Leave full screen"],
 ];
 

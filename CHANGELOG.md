@@ -17,6 +17,7 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 - Drag songs from any list onto a playlist or Liked Songs in Your Library to add them.
 - Drag the songs coming up in the queue into another order (or onto a playlist in Your Library).
 - **Ctrl+↑** and **Ctrl+↓** turn the volume up and down, and so does the mouse wheel over the volume slider (also for a device you control with Connect).
+- Search in a playlist or Liked Songs (the search button next to the play button, or **Ctrl+F**): every word typed must be in the song's title, artists or album.
 - **Speakers**: choose which audio output this computer plays on (Settings → Playback, or the Connect menu under This computer). The choice stays on this computer; if those speakers are unplugged, Sonara plays on the default ones until they're back.
 
 ### Changed
