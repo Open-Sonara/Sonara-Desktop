@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sonara</title>
+    <link rel="stylesheet" href="picker.css" />
+    <script src="picker.js" defer></script>
+  </head>
+  <body>
+    <main class="picker" aria-labelledby="heading">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.6">
+            <circle cx="16" cy="16" r="3.2" fill="currentColor" stroke="none" />
+            <path d="M24 16A8 8 0 1 1 12 9.07" />
+            <path d="M27.26 22.5A13 13 0 1 1 16 3" stroke-opacity="0.5" />
+          </g>
+        </svg>
+        <span class="wordmark">Sonara</span>
+      </div>
+
+      <h1 id="heading">Connect to your Sonara server</h1>
+      <p class="lead">Enter the address you open Sonara at in your browser.</p>
+
+      <section id="failure" class="notice notice-error" role="alert" hidden>
+        <h2 id="failure-title"></h2>
+        <p id="failure-message"></p>
+        <div class="notice-actions">
+          <button type="button" id="retry" class="button">Try again</button>
+        </div>
+      </section>
+
+      <section id="prefill" class="notice" hidden>
+        <p id="prefill-message"></p>
+      </section>
+
+      <form id="connect-form" novalidate>
+        <label for="address">Server address</label>
+        <input
+          id="address"
+          name="address"
+          type="text"
+          inputmode="url"
+          autocomplete="url"
+          autocapitalize="off"
+          spellcheck="false"
+          placeholder="music.example.com"
+          aria-describedby="address-hint address-error"
+          required
+        />
+        <p id="address-hint" class="hint">For a server on your home network, an address like 192.168.1.20:8080 works too.</p>
+        <p id="address-error" class="field-error" hidden></p>
+        <button type="submit" id="connect" class="button button-primary button-wide">
+          <span class="spinner" aria-hidden="true"></span>
+          <span class="button-label">Connect</span>
+        </button>
+      </form>
+
+      <section id="saved" class="saved" aria-labelledby="saved-heading" hidden>
+        <h2 id="saved-heading">Your servers</h2>
+        <ul id="server-list" class="server-list"></ul>
+      </section>
+
+      <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+      <footer id="footer" class="footer"></footer>
+    </main>
+  </body>
+</html>

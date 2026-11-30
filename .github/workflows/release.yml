@@ -1,0 +1,82 @@
+# Pushing a version tag (v0.1.0) builds the Windows installers (x64 and arm64) and publishes a GitHub release with
+# that version's section of CHANGELOG.md as its notes. latest.yml in the release is what installed copies check for
+# updates. A tag with a suffix (v0.2.0-rc.1) makes a pre-release, which installed copies don't update to.
+#
+# The installers are not code-signed yet, so Windows SmartScreen warns when they're opened (see README.md).
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  windows:
+    name: Windows installers
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: The tag matches package.json
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error file=package.json::Tag $GITHUB_REF_NAME doesn't match version $version."
+            exit 1
+          fi
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm e2e
+      - name: Build the installers
+        run: pnpm dist:win
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v heading="## [$version]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error file=CHANGELOG.md::No '## [$version]' section: move the release's entries out of [Unreleased] first."
+            exit 1
+          fi
+          {
+            echo
+            echo "## Downloads"
+            echo
+            echo "- Windows (most PCs): \`Sonara-Setup-$version-x64.exe\`"
+            echo "- Windows on Arm: \`Sonara-Setup-$version-arm64.exe\`"
+            echo
+            echo "Installed copies update themselves."
+          } >> release-notes.md
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          prerelease=""
+          case "$version" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" $prerelease \
+            --title "Sonara Desktop $version" \
+            --notes-file release-notes.md \
+            release/Sonara-Setup-*.exe \
+            release/Sonara-Setup-*.exe.blockmap \
+            release/latest.yml

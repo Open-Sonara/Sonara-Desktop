@@ -1,0 +1,46 @@
+# Packaging for each platform. Windows is built first; macOS and Linux sections come with their phases.
+appId: com.opensonara.desktop
+productName: Sonara
+copyright: Copyright © 2026 Zoey Hart
+directories:
+  output: release
+  buildResources: build
+# Everything the app runs is bundled into dist/ (scripts/build.mjs), so no node_modules are packaged.
+files:
+  - dist/**
+  - "!dist/**/*.map"
+  - package.json
+asar: true
+npmRebuild: false
+# The web UI is English; other Chromium locale files only add size.
+electronLanguages:
+  - en-US
+protocols:
+  - name: Sonara
+    schemes:
+      - sonara
+publish:
+  provider: github
+  owner: Open-Sonara
+  repo: Sonara-Desktop
+  releaseType: release
+
+win:
+  icon: build/icon.png
+  executableName: Sonara
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+
+nsis:
+  # One installer per architecture (Sonara-Setup-x.y.z-x64.exe / -arm64.exe); the updater picks the matching one.
+  buildUniversalInstaller: false
+  artifactName: Sonara-Setup-${version}-${arch}.${ext}
+  oneClick: true
+  perMachine: false
+  shortcutName: Sonara
+  uninstallDisplayName: Sonara
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh
