@@ -8,7 +8,7 @@ vi.mock("electron", () => ({ net: {}, protocol: {} }));
 const { AccountStore } = await import("../../src/main/accounts");
 const { contentSecurityPolicy } = await import("../../src/main/app-protocol");
 const { parseRange, streamedTrackId } = await import("../../src/main/offline-store");
-const { forwardHeaders, hasNoBody, offlineResponse, responseHeaders } = await import("../../src/main/proxy");
+const { cancellableBody, forwardHeaders, hasNoBody, offlineResponse, responseHeaders } = await import("../../src/main/proxy");
 const { sessionFromSetCookie } = await import("../../src/main/session-cookie");
 
 describe("sessionFromSetCookie", () => {
@@ -71,6 +71,19 @@ describe("proxy helpers", () => {
     const response = offlineResponse(new Error("net::ERR_CONNECTION_REFUSED"));
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error: { code: "offline" } });
+  });
+
+  it("reads the body as the page reads it, and cancels the server request when the page drops it", async () => {
+    const { Readable } = await import("node:stream");
+    const abort = vi.fn();
+    const reader = cancellableBody(Readable.from([Buffer.from("one"), Buffer.from("two"), Buffer.from("three")]), abort).getReader();
+    expect(Buffer.from((await reader.read()).value!).toString()).toBe("one");
+    await reader.cancel();
+    expect(abort).toHaveBeenCalledOnce();
+
+    const whole = cancellableBody(Readable.from([Buffer.from("a"), Buffer.from("b")]), abort);
+    expect(await new Response(whole).text()).toBe("ab");
+    expect(abort).toHaveBeenCalledOnce();
   });
 
   it("knows which answers have no body", () => {

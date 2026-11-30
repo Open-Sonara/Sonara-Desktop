@@ -5,6 +5,8 @@ export interface UpstreamResponse {
   status: number;
   headers: Record<string, string | string[]>;
   body: Readable;
+  /** Cancels the request, also while its body is still arriving. */
+  abort: () => void;
 }
 
 export interface UpstreamInit {
@@ -36,18 +38,22 @@ export function upstreamRequest(url: string, init: UpstreamInit): Promise<Upstre
     }
     const abort = () => request.abort();
     init.signal?.addEventListener("abort", abort, { once: true });
+    const settled = () => init.signal?.removeEventListener("abort", abort);
     request.on("redirect", (statusCode, _method, redirectUrl, headers) => {
       // Manual redirects arrive here; answer them to the caller like any other response.
-      init.signal?.removeEventListener("abort", abort);
+      settled();
       request.abort();
-      resolve({ status: statusCode, headers: { ...headers, location: redirectUrl }, body: Readable.from([]) });
+      resolve({ status: statusCode, headers: { ...headers, location: redirectUrl }, body: Readable.from([]), abort: () => undefined });
     });
     request.on("response", (response) => {
-      init.signal?.removeEventListener("abort", abort);
-      resolve({ status: response.statusCode, headers: response.headers, body: response as unknown as Readable });
+      // The signal still cancels the request while the body arrives (a song the player stops loading): until then the
+      // connection to the server stays taken, and Chromium allows only six per server.
+      response.on("end", settled);
+      response.on("error", settled);
+      resolve({ status: response.statusCode, headers: response.headers, body: response as unknown as Readable, abort });
     });
     request.on("error", (error) => {
-      init.signal?.removeEventListener("abort", abort);
+      settled();
       reject(error);
     });
     request.on("abort", () => reject(Object.assign(new Error("Aborted"), { name: "AbortError" })));

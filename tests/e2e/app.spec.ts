@@ -366,6 +366,36 @@ test("repeat all and repeat one start a one-song queue over", async () => {
   }
 });
 
+test("songs the player stops loading free their connection to the server", async () => {
+  test.setTimeout(120_000);
+  // Long songs, so each is still arriving when the player moves on. Chromium allows six connections per server: songs
+  // left loading used to take them all, and then nothing played until the app restarted.
+  const server = await startFakeSonara(0, { audioSeconds: 300 });
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await expect.poll(async () => (await audioState(window)).time, { timeout: 15_000 }).toBeGreaterThan(0.5);
+    for (let i = 0; i < 10; i += 1) {
+      await window.getByRole("main").getByRole("row", { name: i % 2 ? /Night Drive/ : /Neon Rain/ }).dblclick();
+      await window.waitForTimeout(700);
+      await window.evaluate(() => {
+        const audio = [...document.querySelectorAll("audio")].find((a) => !a.paused);
+        if (audio) audio.currentTime = 100 + Math.random() * 150;
+      });
+      await window.waitForTimeout(700);
+    }
+    await expect.poll(() => server.openStreams(), { timeout: 5_000 }).toBeLessThanOrEqual(2);
+    const playing = () => window.evaluate(() => [...document.querySelectorAll("audio")].find((a) => !a.paused)?.currentTime ?? -1);
+    const before = await playing();
+    await expect.poll(playing, { timeout: 10_000 }).toBeGreaterThan(before + 1);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("Settings: account settings save to the server, this computer's apply at once", async () => {
   const server = await startFakeSonara();
   const { app, window, userData } = await launchApp();

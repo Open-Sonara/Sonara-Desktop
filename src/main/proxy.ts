@@ -62,12 +62,35 @@ export function hasNoBody(method: string, status: number): boolean {
   return method === "HEAD" || status === 204 || status === 304 || (status >= 100 && status < 200);
 }
 
+/**
+ * The body as a web stream that reads from the server only as the page reads it. When the page drops it (the player
+ * stops loading a song, skips it or seeks elsewhere), the request to the server is cancelled: otherwise its connection
+ * stays taken, and after six of those (Chromium allows six per server) nothing loads until the app restarts.
+ */
+export function cancellableBody(body: Readable, abort: () => void): ReadableStream<Uint8Array> {
+  const reader = (Readable.toWeb(body) as ReadableStream<Uint8Array>).getReader();
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      cancel(reason) {
+        abort();
+        return reader.cancel(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
 export function toResponse(method: string, upstream: UpstreamResponse): Response {
   if (hasNoBody(method, upstream.status)) {
     upstream.body.resume();
     return new Response(null, { status: upstream.status, headers: responseHeaders(upstream.headers) });
   }
-  return new Response(Readable.toWeb(upstream.body) as ReadableStream<Uint8Array>, {
+  return new Response(cancellableBody(upstream.body, upstream.abort), {
     status: upstream.status,
     headers: responseHeaders(upstream.headers),
   });

@@ -12,8 +12,7 @@ export const ALBUM_ID = "22222222-2222-4222-8222-222222222222";
 const ARTIST = { id: "33333333-3333-4333-8333-333333333333", name: "Aurora Lane" };
 export const TRACK_IDS = ["44444444-4444-4444-8444-444444444441", "44444444-4444-4444-8444-444444444442"];
 
-function wav(seconds: number): Buffer {
-  const rate = 8000;
+function wav(seconds: number, rate = 8000): Buffer {
   const samples = rate * seconds;
   const data = Buffer.alloc(samples * 2);
   for (let i = 0; i < samples; i++) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 6000), i * 2);
@@ -167,6 +166,8 @@ export interface FakeSonara {
   playlistDescription(name: string): string | undefined;
   /** The account's video preferences as last saved. */
   videoPreferences(): typeof VIDEO_PREFERENCES;
+  /** Stream responses the server is still sending (started, neither finished nor closed by the client). */
+  openStreams(): number;
   close(): Promise<void>;
 }
 
@@ -183,7 +184,14 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-export async function startFakeSonara(port = 0): Promise<FakeSonara> {
+export interface FakeSonaraOptions {
+  /** Serve every song as a WAV this long at CD sample rate (big enough that the app reads it while it plays). */
+  audioSeconds?: number;
+}
+
+export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {}): Promise<FakeSonara> {
+  const audio = options.audioSeconds ? wav(options.audioSeconds, 44_100) : AUDIO;
+  let openStreams = 0;
   const seen: FakeSonara["seen"] = [];
   let counter = 0;
   const newId = () => `77777777-7777-4777-8777-${String(++counter).padStart(12, "0")}`;
@@ -197,6 +205,27 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
   const playlistOut = (id: string) => ({ ...playlist(id, names.get(id)!), description: descriptions.get(id) ?? "", entry_count: songs.get(id)?.length ?? 0, version: versions.get(id) ?? 1 });
   const bump = (id: string) => versions.set(id, (versions.get(id) ?? 1) + 1);
   const idFor = (name: string) => [...names].find(([, n]) => n === name)?.[0];
+  /** Sends audio in chunks as the client reads it, counting the response as open until it ends or is dropped. */
+  const sendAudio = (res: ServerResponse, body: Buffer): void => {
+    openStreams += 1;
+    let done = false;
+    const settle = () => {
+      if (!done) openStreams -= 1;
+      done = true;
+    };
+    res.on("finish", settle);
+    res.on("close", settle);
+    let offset = 0;
+    const write = () => {
+      while (offset < body.length) {
+        const chunk = body.subarray(offset, offset + 64 * 1024);
+        offset += chunk.length;
+        if (!res.write(chunk)) return void res.once("drain", write);
+      }
+      res.end();
+    };
+    write();
+  };
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
@@ -335,12 +364,12 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
       const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
       if (range) {
         const start = Number(range[1] || 0);
-        const end = range[2] ? Math.min(Number(range[2]), AUDIO.length - 1) : AUDIO.length - 1;
-        res.writeHead(206, { "content-type": "audio/wav", "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${AUDIO.length}`, "content-length": String(end - start + 1) });
-        return res.end(AUDIO.subarray(start, end + 1));
+        const end = range[2] ? Math.min(Number(range[2]), audio.length - 1) : audio.length - 1;
+        res.writeHead(206, { "content-type": "audio/wav", "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${audio.length}`, "content-length": String(end - start + 1) });
+        return sendAudio(res, audio.subarray(start, end + 1));
       }
-      res.writeHead(200, { "content-type": "audio/wav", "accept-ranges": "bytes", "content-length": String(AUDIO.length) });
-      return res.end(AUDIO);
+      res.writeHead(200, { "content-type": "audio/wav", "accept-ranges": "bytes", "content-length": String(audio.length) });
+      return sendAudio(res, audio);
     }
     if (/^\/api\/v1\/tracks\/[0-9a-f-]+\/lyrics$/.test(path)) return json(res, 200, { ...LYRICS, track_id: path.split("/")[4] });
     if (/^\/api\/v1\/tracks\/[0-9a-f-]+\/videos$/.test(path)) return json(res, 200, { items: [], kinds: [] });
@@ -367,6 +396,7 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
     playlistTitles: (name) => (songs.get(idFor(name) ?? "") ?? []).map((e) => e.track.title),
     playlistDescription: (name) => descriptions.get(idFor(name) ?? ""),
     videoPreferences: () => videoPreferences,
+    openStreams: () => openStreams,
     close: () =>
       new Promise((done) => {
         server.closeAllConnections();

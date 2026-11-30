@@ -4,6 +4,9 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Fixed
+- Music could stop playing after a few songs or an hour or so, until the app was restarted. Songs the player had stopped loading (after a skip or a seek) kept their connection to the server open, and once six were open nothing more could load. They are now closed.
+
 ## [0.3.1] - 2026-11-30
 
 The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
