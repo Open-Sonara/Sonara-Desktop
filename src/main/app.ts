@@ -572,7 +572,7 @@ export class DesktopApp {
         version: BRIDGE_VERSION,
         platform: process.platform,
         appVersion: app.getVersion(),
-        deviceName: hostname().trim().slice(0, 80) || `Sonara for ${this.platformName}`,
+        deviceName: hostname().trim().slice(0, 64) || `Sonara for ${this.platformName}`,
         clientName: CLIENT_NAME,
       };
       event.returnValue = this.fromServer(event) ? info : null;
