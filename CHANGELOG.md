@@ -4,6 +4,9 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Fixed
+- When a song ended, it started over and played at the same time as the next song (since 0.3.0).
+
 ## [0.3.0] - 2026-11-30
 
 The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies of 0.2.0 update to this version by themselves.

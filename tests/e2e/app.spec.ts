@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { startFakeSonara, TOKEN } from "./fake-sonara";
+import { expect, test, type Page } from "@playwright/test";
+import { ALBUM_ID, startFakeSonara, TOKEN, TRACK_IDS } from "./fake-sonara";
 import { audioState, launchApp, readJson, signIn } from "./fixtures";
 
 test("signs in with the app's own form; the token stays in the main process", async () => {
@@ -293,6 +293,73 @@ test("the queue's last song ends and playback stops, without looping", async () 
     expect(flips).toBeLessThan(6);
     expect(await window.evaluate(() => [...document.querySelectorAll("audio")].every((a) => a.paused))).toBe(true);
     await expect(window.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+/** The tracks the app's audio elements are playing (not paused), by id. */
+function playingTracks(window: Page): Promise<string[]> {
+  return window.evaluate(() =>
+    [...document.querySelectorAll("audio")].filter((a) => !a.paused).map((a) => a.currentSrc.match(/tracks\/([0-9a-f-]+)\//)?.[1] ?? a.currentSrc),
+  );
+}
+
+/** Jumps the playing song to `before` seconds from its end. */
+async function nearTheEnd(window: Page, before: number): Promise<void> {
+  await expect.poll(async () => (await audioState(window)).time, { timeout: 15_000 }).toBeGreaterThan(0.5);
+  await window.evaluate((seconds) => {
+    const audio = [...document.querySelectorAll("audio")].find((a) => !a.paused)!;
+    audio.currentTime = audio.duration - seconds;
+  }, before);
+}
+
+test("when a song ends, only the next one plays (without crossfade)", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await nearTheEnd(window, 1.5);
+    await expect(window.getByRole("contentinfo", { name: "Player" }).getByText("Neon Rain")).toBeVisible({ timeout: 10_000 });
+    // The finished song used to start over on its deck, playing next to the next song.
+    for (let i = 0; i < 6; i += 1) {
+      expect(await playingTracks(window)).toEqual([TRACK_IDS[1]]);
+      await window.waitForTimeout(250);
+    }
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("repeat all and repeat one start a one-song queue over", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await window.getByRole("button", { name: "Queue", exact: true }).click();
+    const upNext = window.getByRole("list", { name: "Next up" });
+    await upNext.getByRole("listitem").filter({ hasText: "Neon Rain" }).hover();
+    await window.getByRole("button", { name: "Remove Neon Rain from the queue" }).click();
+    await expect(window.getByText("Nothing after this song.")).toBeVisible();
+    await window.getByRole("button", { name: "Enable repeat", exact: true }).click();
+    await expect(window.getByRole("button", { name: "Enable repeat one" })).toBeVisible();
+    await nearTheEnd(window, 1.5);
+    await expect.poll(async () => (await audioState(window)).time, { timeout: 10_000 }).toBeLessThan(5);
+    await expect.poll(async () => (await audioState(window)).time).toBeGreaterThan(0.5);
+    expect(await playingTracks(window)).toEqual([TRACK_IDS[0]]);
+
+    await window.getByRole("button", { name: "Enable repeat one" }).click();
+    await expect(window.getByRole("button", { name: "Disable repeat" })).toBeVisible();
+    await nearTheEnd(window, 1.5);
+    await expect.poll(async () => (await audioState(window)).time, { timeout: 10_000 }).toBeLessThan(5);
+    await expect.poll(async () => (await audioState(window)).time).toBeGreaterThan(0.5);
+    expect(await playingTracks(window)).toEqual([TRACK_IDS[0]]);
   } finally {
     await app.close();
     await server.close();
