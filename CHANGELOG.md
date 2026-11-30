@@ -16,6 +16,7 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 - Playlists you may edit: drag songs into a new order; select the title or cover for **Edit details** (name, description, a picture of your own or the album mosaic); **Let's find something for your playlist** searches your library and adds songs from the playlist's page.
 - Drag songs from any list onto a playlist or Liked Songs in Your Library to add them.
 - Drag the songs coming up in the queue into another order (or onto a playlist in Your Library).
+- **Ctrl+↑** and **Ctrl+↓** turn the volume up and down, and so does the mouse wheel over the volume slider (also for a device you control with Connect).
 - **Speakers**: choose which audio output this computer plays on (Settings → Playback, or the Connect menu under This computer). The choice stays on this computer; if those speakers are unplugged, Sonara plays on the default ones until they're back.
 
 ### Changed
@@ -28,6 +29,7 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 - The next song's lyrics start at the top instead of where the last song's lyrics were scrolled to.
 - A playlist's own picture shows instead of the mosaic of its albums.
 - A playlist's page shows songs added from a song's menu without reopening it.
+- Screen readers name the volume, position, equalizer and Settings sliders.
 
 ## [0.2.0] - 2026-11-30
 

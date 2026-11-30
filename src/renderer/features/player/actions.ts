@@ -8,6 +8,8 @@ import { preparePlayback, toPlayerTrack } from "@/lib/library/track-mapping";
 import type { PlaybackContext, Track } from "@/lib/player/types";
 import { useLikesStore } from "@/stores/likes-store";
 import { usePlayerStore } from "@/stores/player-store";
+import { selectRemoteDevice, selectRemoteState, useConnectStore } from "@/stores/connect-store";
+import { sendRemoteCommand } from "@/components/connect/use-remote";
 import { radioContext } from "@/lib/discovery/discovery";
 import { useAppPrefs, withoutExplicit } from "@/features/settings/app-prefs";
 
@@ -54,6 +56,19 @@ export async function setLiked(trackId: string, liked: boolean): Promise<void> {
     likes.setTrack(trackId, !liked);
     toast.error(errorMessage(error, liked ? "Couldn’t add it to Liked Songs." : "Couldn’t remove it from Liked Songs."));
   }
+}
+
+/** Turns the volume up or down by `delta` (0–1), on the device that plays (this one, or the one it controls). */
+export function changeVolume(delta: number): void {
+  const connect = useConnectStore.getState();
+  const remote = selectRemoteState(connect);
+  if (selectRemoteDevice(connect) && remote) {
+    sendRemoteCommand("volume", Math.round(Math.min(1, Math.max(0, (remote.volume ?? 1) + delta)) * 1000) / 1000);
+    return;
+  }
+  const player = usePlayerStore.getState();
+  const from = player.muted ? 0 : player.volume;
+  player.setVolume(Math.min(1, Math.max(0, from + delta)));
 }
 
 /** Adds songs to a playlist; with the query client, the playlist's page and Your Library show them at once. */

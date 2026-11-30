@@ -190,6 +190,30 @@ test("drags the songs coming up in the queue into another order", async () => {
   }
 });
 
+test("Ctrl+↑/↓ and the mouse wheel change the volume", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    const volume = window.getByRole("contentinfo", { name: "Player" }).getByRole("slider", { name: "Volume" });
+    const level = async () => Number(await volume.getAttribute("aria-valuenow"));
+    await volume.focus();
+    await window.keyboard.press("End");
+    await window.getByRole("main").click({ position: { x: 5, y: 5 } });
+    expect(await level()).toBe(1);
+    await window.keyboard.press("Control+ArrowDown");
+    await expect.poll(level).toBeCloseTo(0.9, 5);
+    await window.keyboard.press("Control+ArrowDown");
+    await expect.poll(level).toBeCloseTo(0.8, 5);
+    await volume.hover();
+    await window.mouse.wheel(0, -100);
+    await expect.poll(level).toBeCloseTo(0.85, 5);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("the full-screen button opens Now Playing and closes it again", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();

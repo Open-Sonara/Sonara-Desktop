@@ -40,6 +40,7 @@ export function ThinSlider({
         <Slider.Range className="absolute h-full rounded-full bg-fg group-hover:bg-brand" />
       </Slider.Track>
       <Slider.Thumb
+        aria-label={label}
         aria-valuetext={valueText}
         className="block size-3 rounded-full bg-fg opacity-0 shadow focus-visible:opacity-100 focus-visible:outline-none group-hover:opacity-100"
       />

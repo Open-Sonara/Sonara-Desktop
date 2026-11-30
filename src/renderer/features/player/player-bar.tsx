@@ -14,7 +14,7 @@ import { useTrackLiked } from "@/stores/likes-store";
 import { selectCanNext, selectHasQueue, usePlayerStore } from "@/stores/player-store";
 import { useUiStore } from "@/stores/ui-store";
 import { useVideoStore } from "@/stores/video-store";
-import { setLiked } from "./actions";
+import { changeVolume, setLiked } from "./actions";
 import { toggleFullScreen } from "./full-screen";
 import { SeekBar, ThinSlider } from "./seek-bar";
 
@@ -129,7 +129,12 @@ function Volume() {
   const level = remote ? (remoteState?.volume ?? 1) : muted ? 0 : volume;
   const Icon = level === 0 ? VolumeX : level < 0.5 ? Volume1 : Volume2;
   return (
-    <div className="flex w-[130px] items-center gap-1">
+    <div
+      className="flex w-[130px] items-center gap-1"
+      onWheel={(e) => {
+        if (e.deltaY !== 0) changeVolume(e.deltaY < 0 ? 0.05 : -0.05);
+      }}
+    >
       <IconButton label={level === 0 ? "Unmute" : "Mute"} size="sm" onClick={() => (remote ? toggleRemoteMute() : toggleMute())}>
         <Icon className="size-[18px]" aria-hidden />
       </IconButton>

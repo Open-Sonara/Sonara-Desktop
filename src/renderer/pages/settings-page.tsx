@@ -39,6 +39,10 @@ const SHORTCUTS: [keys: string[], action: string][] = [
   [["Shift", "←"], "Previous song"],
   [["Shift", "→"], "Next song"],
   [["M"], "Mute or unmute"],
+  [["Ctrl", "↑"], "Volume up"],
+  [["Ctrl", "↓"], "Volume down"],
+  [["Alt", "←"], "Go back"],
+  [["Alt", "→"], "Go forward"],
   [["Ctrl", "K"], "Search"],
   [["Esc"], "Leave full screen"],
 ];
@@ -130,7 +134,7 @@ function SliderRow({ label, description, value, min, max, step, format, onChange
         <Slider.Track className="relative h-1 grow overflow-hidden rounded-full bg-white/20">
           <Slider.Range className="absolute h-full rounded-full bg-fg group-hover:bg-brand" />
         </Slider.Track>
-        <Slider.Thumb aria-valuetext={format(value)} className="block size-3.5 rounded-full bg-fg shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" />
+        <Slider.Thumb aria-label={label} aria-valuetext={format(value)} className="block size-3.5 rounded-full bg-fg shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" />
       </Slider.Root>
     </Row>
   );

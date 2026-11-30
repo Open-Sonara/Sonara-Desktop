@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import { sendRemoteCommand, useDisplayedTrack, useRemoteState } from "@/components/connect/use-remote";
 import { desktop, type PlaybackCommand } from "@/desktop/api";
 import { useAppPrefs } from "@/features/settings/app-prefs";
+import { changeVolume } from "@/features/player/actions";
+import { isTypingTarget } from "@/lib/player/shortcuts";
 import { desktopPlayback } from "@/lib/desktop/bridge";
 import { artistNames } from "@/lib/player/types";
 import { selectRemoteDevice, useConnectStore } from "@/stores/connect-store";
@@ -42,6 +44,18 @@ export function DesktopIntegration() {
     document.title = title;
   }, [title]);
   useEffect(() => desktop().onCommand(runCommand), []);
+
+  // Ctrl+↑ and Ctrl+↓ turn the volume up and down (the player's other keys are in usePlayerShortcuts).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+      if (isTypingTarget(event.target)) return;
+      event.preventDefault();
+      changeVolume(event.key === "ArrowUp" ? 0.1 : -0.1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // A notification when a new song starts (if this computer's setting is on and the window isn't in front).
   const notify = useAppPrefs((s) => s.notifyTrackChange);

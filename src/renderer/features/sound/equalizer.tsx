@@ -76,7 +76,7 @@ export function Equalizer({ compact = false }: { compact?: boolean }) {
                     style={db >= 0 ? { bottom: "50%", height: `${(db / (2 * EQ_RANGE_DB)) * 100}%` } : { top: "50%", height: `${(-db / (2 * EQ_RANGE_DB)) * 100}%` }}
                   />
                 </Slider.Track>
-                <Slider.Thumb aria-valuetext={dbText(db)} className="block size-3.5 rounded-full bg-fg shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" />
+                <Slider.Thumb aria-label={bandName(hz)} aria-valuetext={dbText(db)} className="block size-3.5 rounded-full bg-fg shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" />
               </Slider.Root>
               <span className="text-[10px] font-medium text-muted">{bandLabel(hz)}</span>
             </div>
