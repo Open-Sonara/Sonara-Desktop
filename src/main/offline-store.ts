@@ -58,6 +58,8 @@ export interface OfflineState {
   tracks: OfflineTrackFile[];
   bytes: number;
   freeBytes: number | null;
+  /** Where this server's downloads are kept. */
+  folder: string | null;
   progress: Record<string, OfflineProgress>;
   /** The last save that stopped early, in words. */
   problem: string | null;
@@ -150,6 +152,7 @@ export class OfflineStore {
       tracks,
       bytes: tracks.reduce((sum, t) => sum + t.size, 0),
       freeBytes: this.freeBytes,
+      folder: this.dir,
       progress: { ...this.progress },
       problem: this.problem,
     };

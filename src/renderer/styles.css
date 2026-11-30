@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Your Library's compact layout (Settings → Your Library): `compact:` styles apply inside it. */
+@custom-variant compact (&:where(.library-compact *));
+
 /*
  * The player is dark, like Sonara's dark theme: a black window frame with rounded panels, the Sonara orange for
  * what is active. Colors are tokens so components never hard-code them.

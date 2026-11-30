@@ -4,6 +4,8 @@ import { Artwork } from "@/components/artwork";
 import { ArtistLinks } from "@/components/track-list";
 import { IconButton } from "@/components/ui";
 import { DevicesButton } from "@/features/connect/devices-button";
+import { useAppPrefs } from "@/features/settings/app-prefs";
+import { SoundButton } from "@/features/sound/sound-button";
 import { openCurrentVideo, useCurrentVideoLink } from "@/features/video/open-video";
 import type { RepeatMode } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
@@ -151,6 +153,7 @@ function Extras() {
   const fullScreen = useUiStore((s) => s.fullScreenPlayerOpen);
   const videoOpen = useVideoStore((s) => Boolean(s.active));
   const { link: videoLink } = useCurrentVideoLink();
+  const musicVideos = useAppPrefs((s) => s.musicVideos);
   const lyricsOn = panelOpen && tab === "lyrics";
   const queueOn = panelOpen && tab === "queue";
   return (
@@ -161,8 +164,9 @@ function Extras() {
       <IconButton label="Queue" active={queueOn} aria-pressed={queueOn} size="sm" onClick={() => toggle("queue")}>
         <ListMusic className="size-[18px]" aria-hidden />
       </IconButton>
+      <SoundButton />
       <DevicesButton />
-      {videoLink && (
+      {videoLink && musicVideos && (
         <IconButton label="Watch the video" active={videoOpen} size="sm" onClick={() => void openCurrentVideo()}>
           <SquarePlay className="size-[18px]" aria-hidden />
         </IconButton>

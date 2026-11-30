@@ -45,7 +45,7 @@ const track = (id: string, n: number) => ({
   track_number: n,
   disc_number: 1,
   year: 2026,
-  explicit: false,
+  explicit: n === 2,
   version_tags: [],
   artwork_url: null,
   stream_url: `/api/v1/tracks/${id}/stream`,
@@ -153,10 +153,16 @@ const LYRICS = {
   can_report: false,
 };
 
+const VIDEO_PREFERENCES = { prefer_video: false, auto_acquire: "never", playlist_ids: [] as string[], artist_ids: [] as string[], quality: "auto" };
+
 export interface FakeSonara {
   origin: string;
   /** Requests the server saw, as "METHOD /path" with whether they carried the session token. */
   seen: { path: string; authorized: boolean }[];
+  /** The account's preferences as last saved (PUT /me/preferences). */
+  preferences(): typeof session.preferences;
+  /** The account's video preferences as last saved. */
+  videoPreferences(): typeof VIDEO_PREFERENCES;
   close(): Promise<void>;
 }
 
@@ -179,6 +185,8 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
   const newId = () => `77777777-7777-4777-8777-${String(++counter).padStart(12, "0")}`;
   const library: Entry[] = [entry("liked", null, "Liked Songs", null), entry("album", ALBUM_ID, "City Lights", `Album · ${ARTIST.name}`, ["play", "shuffle", "pin", "remove", "open"])];
   const names = new Map<string, string>();
+  let preferences = structuredClone(session.preferences);
+  let videoPreferences = structuredClone(VIDEO_PREFERENCES);
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
@@ -192,7 +200,7 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
     if (path === "/api/v1/auth/login" && req.method === "POST") {
       const { username, password } = JSON.parse(body || "{}") as { username?: string; password?: string };
       if (username !== "zoey" || password !== "secret") return json(res, 401, { error: { code: "invalid_credentials", message: "Wrong user name or password." } });
-      return json(res, 200, { ...session, token: null }, { "set-cookie": `sonara_session=${TOKEN}; HttpOnly; Path=/; SameSite=Lax` });
+      return json(res, 200, { ...session, preferences, token: null }, { "set-cookie": `sonara_session=${TOKEN}; HttpOnly; Path=/; SameSite=Lax` });
     }
     if (path === "/api/v1/auth/logout" && req.method === "POST") {
       res.writeHead(204, { "set-cookie": "sonara_session=; Max-Age=0; Path=/" });
@@ -201,7 +209,15 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
 
     if (!authorized) return json(res, 401, { error: { code: "not_authenticated", message: "Sign in first." } });
 
-    if (path === "/api/v1/auth/me") return json(res, 200, session);
+    if (path === "/api/v1/auth/me") return json(res, 200, { ...session, preferences });
+    if (path === "/api/v1/me/preferences" && req.method === "PUT") {
+      preferences = { ...preferences, ...(JSON.parse(body || "{}") as Partial<typeof preferences>) };
+      return json(res, 200, preferences);
+    }
+    if (path === "/api/v1/me/video-preferences") {
+      if (req.method === "PUT") videoPreferences = { ...videoPreferences, ...(JSON.parse(body || "{}") as Partial<typeof videoPreferences>) };
+      return json(res, 200, videoPreferences);
+    }
     if (path === "/api/v1/me/library") return json(res, 200, { filter: "all", sort: "custom", items: library });
     if (path === "/api/v1/playlists" && req.method === "POST") {
       const { name } = JSON.parse(body || "{}") as { name: string };
@@ -303,6 +319,8 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
   return {
     origin: `http://127.0.0.1:${address.port}`,
     seen,
+    preferences: () => preferences,
+    videoPreferences: () => videoPreferences,
     close: () =>
       new Promise((done) => {
         server.closeAllConnections();

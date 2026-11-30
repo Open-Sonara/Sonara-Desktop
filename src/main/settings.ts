@@ -22,6 +22,8 @@ export interface Settings {
   /** The installer's `/SERVER=` address that was already added, so it isn't applied again. */
   presetApplied: string | null;
   zoomLevel: number;
+  /** Chromium's GPU acceleration; off helps with graphics drivers that misbehave. Applies after a restart. */
+  hardwareAcceleration: boolean;
 }
 
 export const MAX_SERVERS = 20;
@@ -34,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   trayHintShown: false,
   presetApplied: null,
   zoomLevel: 0,
+  hardwareAcceleration: true,
 };
 
 /** An http(s) origin exactly as `URL.origin` writes it, or null. */
@@ -91,6 +94,7 @@ export function parseSettings(raw: unknown): Settings {
     trayHintShown: r.trayHintShown === true,
     presetApplied: typeof r.presetApplied === "string" && r.presetApplied.length <= 2048 ? r.presetApplied : null,
     zoomLevel: zoom,
+    hardwareAcceleration: r.hardwareAcceleration !== false,
   };
 }
 

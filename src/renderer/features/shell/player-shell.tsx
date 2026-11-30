@@ -7,7 +7,9 @@ import { usePlayerShortcuts } from "@/components/player/use-player-shortcuts";
 import { LibraryDialogs } from "@/features/library/library-dialogs";
 import { LyricsPrefetch } from "@/features/lyrics/lyrics-view";
 import { useDownloadsSync } from "@/features/offline/use-offline";
+import { AutoplayContinuation, RadioContinuation } from "@/features/player/continuation";
 import { DesktopIntegration } from "@/features/player/desktop-integration";
+import { AutoVideo } from "@/features/video/open-video";
 import { NowPlayingView } from "@/features/player/now-playing-view";
 import { PlayerBar } from "@/features/player/player-bar";
 import { useUiStore } from "@/stores/ui-store";
@@ -45,6 +47,9 @@ export function PlayerShell() {
       <DesktopIntegration />
       <LyricsPrefetch />
       <LibraryDialogs />
+      <RadioContinuation />
+      <AutoplayContinuation />
+      <AutoVideo />
     </div>
   );
 }

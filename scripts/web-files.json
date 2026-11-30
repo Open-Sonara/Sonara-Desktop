@@ -49,6 +49,8 @@
     "components/player/lyric-line-text.tsx",
     "components/player/use-lyrics-prefs.ts",
     "lib/videos/videos.ts",
-    "lib/videos/switch.ts"
+    "lib/videos/switch.ts",
+    "components/player/use-playback-prefs.ts",
+    "lib/discovery/discovery.ts"
   ]
 }

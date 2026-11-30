@@ -7,6 +7,7 @@ import { setLiked } from "@/features/player/actions";
 import { Link } from "@/router";
 import { selectCurrentEntry, usePlayerStore } from "@/stores/player-store";
 import { useTrackLiked } from "@/stores/likes-store";
+import { useAppPrefs } from "@/features/settings/app-prefs";
 import { Artwork } from "./artwork";
 import { TrackContextMenu, TrackDropdown, type MenuKit } from "./track-menu";
 
@@ -58,6 +59,7 @@ export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true
   const currentId = usePlayerStore((s) => selectCurrentEntry(s)?.track.id ?? null);
   const playing = usePlayerStore((s) => s.isPlaying);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
+  const allowExplicit = useAppPrefs((s) => s.allowExplicit);
   const columns = showAlbum ? "grid-cols-[2.5rem_minmax(0,4fr)_minmax(0,3fr)_6rem]" : "grid-cols-[2.5rem_minmax(0,1fr)_6rem]";
 
   return (
@@ -86,7 +88,8 @@ export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true
                 onKeyDown={(e) => {
                   if (e.key === "Enter") onPlay(index);
                 }}
-                className={cn("group grid h-14 items-center gap-4 rounded-md px-4 [content-visibility:auto] hover:bg-hover focus-visible:bg-hover", columns)}
+                title={!allowExplicit && track.explicit ? "Explicit content is off in Settings" : undefined}
+                className={cn("group grid h-14 items-center gap-4 rounded-md px-4 [content-visibility:auto] hover:bg-hover focus-visible:bg-hover", !allowExplicit && track.explicit && "opacity-45", columns)}
               >
                 <div role="cell" className="relative flex justify-end text-muted tabular-nums">
                   <span className={cn("group-hover:invisible", current && "text-brand")}>{current && playing ? <EqualizerBars /> : number}</span>

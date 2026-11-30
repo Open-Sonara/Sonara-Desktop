@@ -9,6 +9,7 @@ import { entryRoute, playCollection } from "@/features/library/collections";
 import { EntryContextMenu } from "@/features/library/entry-menu";
 import { addDivider, moveEntry, useLibraryDialog } from "@/features/library/library-actions";
 import { LIBRARY_KEY } from "@/features/library/library-entry";
+import { useAppPrefs } from "@/features/settings/app-prefs";
 import { useOffline } from "@/features/offline/use-offline";
 import { workspaceApi } from "@/lib/api/endpoints";
 import type { LibraryEntry, LibraryMove } from "@/lib/api/types";
@@ -62,21 +63,21 @@ interface DragState {
 function EntryCover({ entry }: { entry: LibraryEntry }) {
   if (entry.kind === "liked") {
     return (
-      <div className="grid size-12 shrink-0 place-items-center rounded-md bg-gradient-to-br from-brand to-[#8f2e0e] text-white">
+      <div className="grid size-12 shrink-0 place-items-center rounded-md bg-gradient-to-br from-brand to-[#8f2e0e] text-white compact:size-8">
         <Heart className="size-5" fill="currentColor" aria-hidden />
       </div>
     );
   }
   if (entry.kind === "folder") {
     return (
-      <div className="grid size-12 shrink-0 place-items-center rounded-md bg-raised text-muted">
+      <div className="grid size-12 shrink-0 place-items-center rounded-md bg-raised text-muted compact:size-8">
         <Folder className="size-5" aria-hidden />
       </div>
     );
   }
-  if (entry.cover_urls.length >= 4) return <CoverGrid urls={entry.cover_urls} fallback={entry.artwork_url} className="size-12" />;
+  if (entry.cover_urls.length >= 4) return <CoverGrid urls={entry.cover_urls} fallback={entry.artwork_url} className="size-12 compact:size-8" />;
   const round = entry.kind === "artist";
-  return <Artwork src={entry.artwork_url ?? entry.cover_urls[0]} size={128} round={round} kind={round ? "person" : "music"} className="size-12" />;
+  return <Artwork src={entry.artwork_url ?? entry.cover_urls[0]} size={128} round={round} kind={round ? "person" : "music"} className="size-12 compact:size-8" />;
 }
 
 /** Your Library: liked songs, playlists and folders, saved albums and artists, dividers — as on the server, editable. */
@@ -86,6 +87,7 @@ export function Sidebar() {
   const [filter, setFilter] = useState<Filter>("all");
   const [openFolders, setOpenFolders] = useState(readOpenFolders);
   const [drag, setDrag] = useState<DragState>({ dragging: null, over: null });
+  const compact = useAppPrefs((s) => s.compactLibrary);
   const { pathname } = splitPath(useLocation());
   const { offline } = useOffline();
   const library = useQuery({
@@ -184,10 +186,10 @@ export function Sidebar() {
               {...dnd}
               aria-expanded={open}
               onClick={() => toggleFolder(entry.id!)}
-              className={cn("relative flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-hover", over === "into" && "bg-active ring-1 ring-brand")}
+              className={cn("relative flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-hover compact:py-1", over === "into" && "bg-active ring-1 ring-brand")}
               style={{ paddingLeft: 8 + depth * 16 }}
             >
-              <div className="grid size-12 shrink-0 place-items-center rounded-md bg-raised text-muted">{open ? <FolderOpen className="size-5" aria-hidden /> : <Folder className="size-5" aria-hidden />}</div>
+              <div className="grid size-12 shrink-0 place-items-center rounded-md bg-raised text-muted compact:size-8">{open ? <FolderOpen className="size-5" aria-hidden /> : <Folder className="size-5" aria-hidden />}</div>
               <span className="grid min-w-0 flex-1">
                 <span className="truncate text-[15px] text-fg">{entry.title}</span>
                 <span className="truncate text-[13px] text-muted">
@@ -222,7 +224,7 @@ export function Sidebar() {
             to={route}
             draggable={false}
             aria-current={active ? "page" : undefined}
-            className={cn("flex items-center gap-3 rounded-md p-2 hover:bg-hover", active && "bg-active hover:bg-active")}
+            className={cn("flex items-center gap-3 rounded-md p-2 hover:bg-hover compact:py-1", active && "bg-active hover:bg-active")}
             style={{ paddingLeft: 8 + depth * 16 }}
           >
             <EntryCover entry={entry} />
@@ -239,7 +241,7 @@ export function Sidebar() {
               type="button"
               aria-label={`Play ${entry.title}`}
               onClick={() => void playCollection(entry.kind, entry.id, entry.title)}
-              className="absolute top-2 grid size-12 place-items-center rounded-md bg-black/50 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              className="absolute top-2 grid size-12 place-items-center rounded-md bg-black/50 text-white opacity-0 compact:top-1 compact:size-8 group-hover:opacity-100 focus-visible:opacity-100"
               style={{ left: 8 + depth * 16 }}
             >
               <Play className="size-5" fill="currentColor" aria-hidden />
@@ -254,7 +256,7 @@ export function Sidebar() {
   const top = filtering ? entries.filter((e) => e.kind !== "divider" && e.kind !== "folder" && matches(e)) : entries.filter((e) => !e.folder_id);
 
   return (
-    <aside className="flex min-h-0 flex-1 flex-col rounded-panel bg-panel" aria-label="Your Library">
+    <aside className={cn("flex min-h-0 flex-1 flex-col rounded-panel bg-panel", compact && "library-compact")} aria-label="Your Library">
       <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3">
         <Link to="/library" className="flex items-center gap-2.5 font-semibold text-muted hover:text-fg">
           <Library className="size-6" aria-hidden />
@@ -300,9 +302,9 @@ export function Sidebar() {
             <Link
               to="/downloads"
               aria-current={pathname === "/downloads" ? "page" : undefined}
-              className={cn("flex items-center gap-3 rounded-md p-2 hover:bg-hover", pathname === "/downloads" && "bg-active")}
+              className={cn("flex items-center gap-3 rounded-md p-2 hover:bg-hover compact:py-1", pathname === "/downloads" && "bg-active")}
             >
-              <div className="grid size-12 place-items-center rounded-md bg-raised text-brand">
+              <div className="grid size-12 place-items-center rounded-md bg-raised text-brand compact:size-8">
                 <Download className="size-5" aria-hidden />
               </div>
               <div className="grid min-w-0">

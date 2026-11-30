@@ -8,11 +8,20 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 - Your Library can be edited: the **+** button creates a playlist, a folder or a divider; right-click an entry (or its page's **…** button) to play, download, pin, rename, move into a folder, add a divider below, remove or delete it. Drag entries to reorder them or drop playlists into folders. Folders open and close.
 - **Save to Your Library** on album, artist and shared playlist pages.
 - **New playlist…** in a song's **Add to playlist** menu creates a playlist with that song.
+- An equalizer: ten bands from −12 to +12 dB, with presets (Bass boost, Vocal, Rock, Late night…). It's in Settings and in the player's new sound button, with the playback speed and a sleep timer (minutes, or the end of this song). It is saved to your account, like on the web.
+- A new Settings page, laid out like a desktop player's: your account; explicit content; streaming and download quality; autoplay, crossfade, volume normalization with its level, playback speed and the equalizer; how lyrics look (word highlighting, estimated words, dimmed past lines, follow along, text size, alignment); music videos (show them, switch to them automatically); a compact Your Library; desktop notifications when the song changes; tray and startup; the downloads folder and its size; hardware acceleration (with **Restart now**); keyboard shortcuts; updates.
+- **Allow explicit content** (on by default) can be turned off on this computer: explicit songs are then skipped when you play a list and dimmed in lists. An administrator's restriction on your account still wins.
+- Autoplay works in the desktop player: when the queue's last song plays, similar music is added. Radio stations keep going.
+- Lyrics follow your text size and alignment settings.
 
 ### Changed
 - The full-screen button switches back: pressing it again (or Esc) returns to the normal view. Full screen also puts the window in full screen.
 - Home and search sit in the middle of the title bar, the same height.
 - Lyrics load when a song starts (and the next song's shortly after), so they're there when you open them.
+
+### Fixed
+- When the last song in the queue ended, it could start again and stop and start many times a second, freezing the app.
+- The next song's lyrics start at the top instead of where the last song's lyrics were scrolled to.
 
 ## [0.2.0] - 2026-11-30
 

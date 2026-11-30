@@ -34,6 +34,16 @@ function usePosition(remote: boolean): { seconds: number; playing: boolean } {
   return remote ? { seconds: remotePosition, playing: Boolean(remoteState?.playing) } : { seconds: local, playing: localPlaying };
 }
 
+// Text sizes for the listener's "Text size" choice (Large is the default), in the side panel and full screen.
+const LINE_SIZES = {
+  panel: { s: "text-[1.05rem]", m: "text-[1.2rem]", l: "text-[1.35rem]", xl: "text-[1.6rem]" },
+  full: { s: "text-[1.9rem]", m: "text-[2.2rem]", l: "text-[2.6rem]", xl: "text-[3.1rem]" },
+} as const;
+const PLAIN_SIZES = {
+  panel: { s: "text-base", m: "text-[1.05rem]", l: "text-lg", xl: "text-xl" },
+  full: { s: "text-2xl", m: "text-[1.7rem]", l: "text-3xl", xl: "text-4xl" },
+} as const;
+
 /**
  * The playing song's lyrics: timed lines that follow the music (word by word where the lyrics have word timings),
  * select a line to jump there; plain lyrics as text. `size` picks the panel or the full-screen look.
@@ -51,6 +61,12 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
   const container = useRef<HTMLDivElement>(null);
   const [manualUntil, setManualUntil] = useState(0);
   useLyricsClock(container, seconds, playing, offset, view === "synced" && prefs.word_highlight);
+
+  // A new song starts at the top of its lyrics, not where the last song's lyrics were scrolled to.
+  useEffect(() => {
+    container.current?.scrollTo({ top: 0 });
+    setManualUntil(0);
+  }, [trackId, view]);
 
   // Keep the current line in view, unless the listener scrolled in the last few seconds.
   useEffect(() => {
@@ -81,6 +97,7 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
   }
 
   const big = size === "full";
+  const centered = prefs.align === "center";
   const source = lyrics.data?.source ? LYRICS_SOURCE_LABELS[lyrics.data.source] : null;
   return (
     <div
@@ -90,9 +107,9 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
       className={cn("h-full overflow-y-auto", big ? "px-10 py-16" : "px-5 py-6")}
     >
       {view === "plain" ? (
-        <p className={cn("whitespace-pre-line font-semibold leading-relaxed", big ? "text-3xl" : "text-lg")}>{lyrics.data?.plain}</p>
+        <p className={cn("whitespace-pre-line font-semibold leading-relaxed", PLAIN_SIZES[size][prefs.size], centered && "text-center")}>{lyrics.data?.plain}</p>
       ) : (
-        <ol className={cn("grid font-bold tracking-tight", big ? "gap-5 text-[2.6rem] leading-tight" : "gap-3 text-[1.35rem] leading-snug")}>
+        <ol className={cn("grid font-bold tracking-tight", big ? "gap-5 leading-tight" : "gap-3 leading-snug", LINE_SIZES[size][prefs.size], centered && "justify-items-center text-center")}>
           {lines.map((line, i) => {
             const past = i < active;
             return (
@@ -102,7 +119,8 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
                   onClick={() => seek(seekTimeForLine(line, offset))}
                   aria-current={i === active ? "true" : undefined}
                   className={cn(
-                    "text-left transition-colors duration-200",
+                    centered ? "text-center" : "text-left",
+                    "transition-colors duration-200",
                     i === active ? "text-fg" : past && prefs.dim_past ? "text-fg/35 hover:text-fg/70" : "text-fg/55 hover:text-fg/80",
                   )}
                 >
@@ -113,7 +131,7 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
           })}
         </ol>
       )}
-      {source && <p className="mt-10 text-xs text-muted">Lyrics: {source}</p>}
+      {source && <p className={cn("mt-10 text-xs text-muted", centered && "text-center")}>Lyrics: {source}</p>}
     </div>
   );
 }

@@ -137,6 +137,90 @@ test("the full-screen button opens Now Playing and closes it again", async () =>
   }
 });
 
+test("the queue's last song ends and playback stops, without looping", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto("sonara-app://app/#/album/22222222-2222-4222-8222-222222222222");
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await window.getByRole("button", { name: "Next" }).click();
+    await expect(window.getByRole("contentinfo", { name: "Player" }).getByText("Neon Rain")).toBeVisible();
+    await expect.poll(async () => (await audioState(window)).time, { timeout: 15_000 }).toBeGreaterThan(0.5);
+    // Jump to two seconds before the end of the last song and count play/pause events from there.
+    await window.evaluate(() => {
+      const w = window as unknown as { __flips: number };
+      w.__flips = 0;
+      const audio = [...document.querySelectorAll("audio")].find((a) => !a.paused)!;
+      for (const event of ["play", "pause"]) audio.addEventListener(event, () => (w.__flips += 1));
+      audio.currentTime = audio.duration - 2;
+    });
+    await window.waitForTimeout(5000);
+    const flips = await window.evaluate(() => (window as unknown as { __flips: number }).__flips);
+    expect(flips).toBeLessThan(6);
+    expect(await window.evaluate(() => [...document.querySelectorAll("audio")].every((a) => a.paused))).toBe(true);
+    await expect(window.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("Settings: account settings save to the server, this computer's apply at once", async () => {
+  const server = await startFakeSonara();
+  const { app, window, userData } = await launchApp();
+  type Saved = { playback?: { eq_preset?: string; autoplay?: boolean; speed?: number }; lyrics?: { size?: string } };
+  const saved = () => server.preferences().preferences as Saved;
+  try {
+    await signIn(window, server.origin);
+    await window.goto("sonara-app://app/#/settings");
+    await expect(window.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+    const main = window.getByRole("main");
+
+    // The equalizer, autoplay, streaming quality and lyrics are the account's.
+    await main.getByRole("combobox", { name: "Equalizer preset" }).selectOption("bass");
+    await expect.poll(() => saved().playback?.eq_preset).toBe("bass");
+    await main.getByRole("switch", { name: "Autoplay" }).click();
+    await expect.poll(() => saved().playback?.autoplay).toBe(false);
+    await main.getByRole("combobox", { name: "Streaming quality" }).selectOption("high");
+    await expect.poll(() => server.preferences().streaming_quality).toBe("high");
+    await main.getByRole("combobox", { name: "Text size" }).selectOption("xl");
+    await expect.poll(() => saved().lyrics?.size).toBe("xl");
+    await main.getByRole("switch", { name: "Switch to videos automatically" }).click();
+    await expect.poll(() => server.videoPreferences().prefer_video).toBe(true);
+
+    // The player's sound button shows the same equalizer, and sets the speed.
+    await window.getByRole("button", { name: "Sound: equalizer, speed and sleep timer" }).click();
+    const sound = window.getByRole("dialog");
+    await expect(sound.getByRole("combobox", { name: "Equalizer preset" })).toHaveValue("bass");
+    await sound.getByRole("combobox", { name: "Playback speed" }).selectOption("1.5");
+    await expect.poll(() => saved().playback?.speed).toBe(1.5);
+    await window.keyboard.press("Escape");
+
+    // This computer's: a compact Your Library, and hardware acceleration (which asks for a restart).
+    await main.getByRole("switch", { name: "Compact layout" }).click();
+    await expect(window.getByRole("complementary", { name: "Your Library" })).toHaveClass(/library-compact/);
+    await main.getByRole("switch", { name: "Hardware acceleration" }).click();
+    await expect(main.getByRole("button", { name: "Restart now" })).toBeVisible();
+    expect(readJson(userData, "settings.json").hardwareAcceleration).toBe(false);
+    await main.getByRole("switch", { name: "Hardware acceleration" }).click();
+    await expect(main.getByRole("button", { name: "Restart now" })).toBeHidden();
+
+    // With explicit content off, explicit songs are dimmed and skipped.
+    await main.getByRole("switch", { name: "Allow explicit content" }).click();
+    await window.goto("sonara-app://app/#/album/22222222-2222-4222-8222-222222222222");
+    const explicitRow = window.getByRole("row", { name: /Neon Rain/ });
+    await expect(explicitRow).toHaveAttribute("title", "Explicit content is off in Settings");
+    await explicitRow.dblclick();
+    const player = window.getByRole("contentinfo", { name: "Player" });
+    await expect(player.getByText("Night Drive")).toBeVisible();
+    await expect(player.getByText("Neon Rain")).toHaveCount(0);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("signing out forgets the session", async () => {
   const server = await startFakeSonara();
   const { app, window, userData } = await launchApp();

@@ -64,11 +64,13 @@ export class DesktopApp {
   private crashes: number[] = [];
   private readonly assetsDir = join(__dirname, "assets");
   private readonly platformName = PLATFORM_NAMES[process.platform] ?? process.platform;
+  private startedWithAcceleration = true;
 
   start(argv: readonly string[]): void {
     const userData = app.getPath("userData");
     this.log = createLogger(join(userData, "logs"));
     this.store = new SettingsStore(join(userData, "settings.json"));
+    this.startedWithAcceleration = this.store.get().hardwareAcceleration;
     this.accounts = new AccountStore(join(userData, "accounts.json"), {
       available: () => safeStorage.isEncryptionAvailable(),
       encrypt: (plain) => safeStorage.encryptString(plain).toString("base64"),
@@ -142,7 +144,9 @@ export class DesktopApp {
         closeToTray: settings.closeToTray,
         openAtLogin: this.openAtLogin(),
         openAtLoginSupported: app.isPackaged,
+        hardwareAcceleration: settings.hardwareAcceleration,
       },
+      restartNeeded: settings.hardwareAcceleration !== this.startedWithAcceleration,
       update: this.updater.state,
     };
   }
@@ -459,6 +463,7 @@ export class DesktopApp {
   private setPreference(name: AppPreference, value: boolean): void {
     if (name === "closeToTray") this.store.update((s) => ({ ...s, closeToTray: value }));
     if (name === "openAtLogin" && app.isPackaged) app.setLoginItemSettings({ openAtLogin: value, args: [HIDDEN_ARG] });
+    if (name === "hardwareAcceleration") this.store.update((s) => ({ ...s, hardwareAcceleration: value }));
     this.refreshTray();
     this.emitChanged();
   }
@@ -493,6 +498,18 @@ export class DesktopApp {
       },
     );
     tray.setContextMenu(Menu.buildFromTemplate(template));
+  }
+
+  /** A desktop notification for the song that just started, when the window isn't in front. */
+  private notifyTrack(raw: unknown): void {
+    if (!raw || typeof raw !== "object" || !Notification.isSupported()) return;
+    const { title, body } = raw as { title?: unknown; body?: unknown };
+    if (typeof title !== "string" || !title.trim()) return;
+    const win = this.window;
+    if (win && win.isVisible() && win.isFocused()) return;
+    const notification = new Notification({ title: title.slice(0, 120), body: typeof body === "string" ? body.slice(0, 200) : "", silent: true });
+    notification.on("click", () => this.show());
+    notification.show();
   }
 
   // ---- Downloads ----
@@ -618,7 +635,7 @@ export class DesktopApp {
       return this.appState();
     });
     handle(Channels.setPreference, (name, value) => {
-      if ((name === "closeToTray" || name === "openAtLogin") && typeof value === "boolean") this.setPreference(name, value);
+      if ((name === "closeToTray" || name === "openAtLogin" || name === "hardwareAcceleration") && typeof value === "boolean") this.setPreference(name, value);
       return this.appState();
     });
     on(Channels.checkForUpdates, () => this.updater.check(true));
@@ -631,5 +648,15 @@ export class DesktopApp {
     on(Channels.offlineSave, (request) => this.saveOffline(request));
     handle(Channels.offlineRemove, (key) => (typeof key === "string" ? this.offline.remove(key) : undefined));
     handle(Channels.offlineClear, () => this.offline.clear());
+    on(Channels.offlineOpenFolder, () => {
+      const folder = this.offline.state().folder;
+      if (folder) void shell.openPath(folder);
+    });
+    on(Channels.notify, (raw) => this.notifyTrack(raw));
+    on(Channels.relaunch, () => {
+      this.quitting = true;
+      app.relaunch();
+      app.quit();
+    });
   }
 }

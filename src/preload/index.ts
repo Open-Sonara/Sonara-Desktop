@@ -30,12 +30,15 @@ if (window.location.protocol === "sonara-app:" && window.location.host === "app"
     openExternal: (url: string) => ipcRenderer.send(Channels.openExternal, String(url)),
     setPreference: (name: AppPreference, value: boolean): Promise<AppState> => ipcRenderer.invoke(Channels.setPreference, name, Boolean(value)),
     checkForUpdates: () => ipcRenderer.send(Channels.checkForUpdates),
+    notify: (title: string, body: string) => ipcRenderer.send(Channels.notify, { title: String(title), body: String(body) }),
+    relaunch: () => ipcRenderer.send(Channels.relaunch),
     offline: {
       state: () => ipcRenderer.invoke(Channels.offlineState),
       onChanged: (handler: (state: unknown) => void) => subscribe(Channels.offlineChanged, handler),
       save: (request: unknown) => ipcRenderer.send(Channels.offlineSave, request),
       remove: (key: string) => ipcRenderer.invoke(Channels.offlineRemove, String(key)),
       clear: () => ipcRenderer.invoke(Channels.offlineClear),
+      openFolder: () => ipcRenderer.send(Channels.offlineOpenFolder),
     },
   });
 }

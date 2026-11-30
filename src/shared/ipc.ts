@@ -22,6 +22,9 @@ export const Channels = {
   offlineSave: "offline:save",
   offlineRemove: "offline:remove",
   offlineClear: "offline:clear",
+  offlineOpenFolder: "offline:open-folder",
+  notify: "app:notify",
+  relaunch: "app:relaunch",
 } as const;
 
 export interface SavedServer {
@@ -71,7 +74,9 @@ export interface AppState {
   servers: SavedServer[];
   /** An address handed over by a `sonara://connect` link or the installer, waiting for the person to confirm. */
   prefill: string | null;
-  preferences: { closeToTray: boolean; openAtLogin: boolean; openAtLoginSupported: boolean };
+  preferences: { closeToTray: boolean; openAtLogin: boolean; openAtLoginSupported: boolean; hardwareAcceleration: boolean };
+  /** Hardware acceleration was changed since the app started: it applies after a restart. */
+  restartNeeded: boolean;
   update: UpdateState;
 }
 
@@ -89,4 +94,4 @@ export interface PlaybackState {
 
 export type PlaybackCommand = "toggle" | "next" | "previous";
 
-export type AppPreference = "closeToTray" | "openAtLogin";
+export type AppPreference = "closeToTray" | "openAtLogin" | "hardwareAcceleration";

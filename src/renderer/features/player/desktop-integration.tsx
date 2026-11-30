@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { sendRemoteCommand, useDisplayedTrack, useRemoteState } from "@/components/connect/use-remote";
 import { desktop, type PlaybackCommand } from "@/desktop/api";
+import { useAppPrefs } from "@/features/settings/app-prefs";
 import { desktopPlayback } from "@/lib/desktop/bridge";
 import { artistNames } from "@/lib/player/types";
 import { selectRemoteDevice, useConnectStore } from "@/stores/connect-store";
@@ -41,5 +42,15 @@ export function DesktopIntegration() {
     document.title = title;
   }, [title]);
   useEffect(() => desktop().onCommand(runCommand), []);
+
+  // A notification when a new song starts (if this computer's setting is on and the window isn't in front).
+  const notify = useAppPrefs((s) => s.notifyTrackChange);
+  const trackId = track?.id ?? null;
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    if (!notify || !track || !trackId || remote || !playing || shown.current === trackId) return;
+    shown.current = trackId;
+    desktop().notify(track.title, artistNames(track));
+  }, [notify, track, trackId, remote, playing]);
   return null;
 }

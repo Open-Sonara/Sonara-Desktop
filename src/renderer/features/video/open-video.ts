@@ -5,7 +5,9 @@ import { errorMessage } from "@/lib/api/errors";
 import type { ApiTrack } from "@/lib/api/types";
 import { toPlayerTrack } from "@/lib/library/track-mapping";
 import { openVideo } from "@/lib/videos/switch";
-import { playableLink } from "@/lib/videos/videos";
+import { playableLink, shouldAutoSwitch } from "@/lib/videos/videos";
+import { useAppPrefs } from "@/features/settings/app-prefs";
+import { useEffect, useRef } from "react";
 import { usePlayerStore } from "@/stores/player-store";
 import { useUiStore } from "@/stores/ui-store";
 
@@ -27,6 +29,28 @@ export function useCurrentVideoLink() {
 function show(trackId: string, link: Parameters<typeof openVideo>[1]): void {
   openVideo(trackId, link);
   useUiStore.getState().openRightPanel("video");
+}
+
+export const videoPrefsKey = ["me", "video-preferences"] as const;
+
+/**
+ * "Switch to music videos automatically" (the account's prefer_video): once per song, when it plays and has a video,
+ * the video replaces the audio. Mounted once in the player.
+ */
+export function AutoVideo() {
+  const enabled = useAppPrefs((s) => s.musicVideos);
+  const prefs = useQuery({ queryKey: videoPrefsKey, queryFn: videosApi.preferences, staleTime: 5 * 60_000, retry: false, enabled });
+  const { trackId, link } = useCurrentVideoLink();
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const done = useRef<string | null>(null);
+  useEffect(() => {
+    if (!enabled || !trackId || !link || !isPlaying || done.current === trackId) return;
+    if (shouldAutoSwitch(link, prefs.data?.prefer_video ?? false)) {
+      done.current = trackId;
+      show(trackId, link);
+    }
+  }, [enabled, trackId, link, isPlaying, prefs.data]);
+  return null;
 }
 
 /** Watches the playing track's video (audio pauses; it continues at the same moment for the same recording). */

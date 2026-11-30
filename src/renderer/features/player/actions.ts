@@ -6,12 +6,21 @@ import { preparePlayback, toPlayerTrack } from "@/lib/library/track-mapping";
 import type { PlaybackContext, Track } from "@/lib/player/types";
 import { useLikesStore } from "@/stores/likes-store";
 import { usePlayerStore } from "@/stores/player-store";
+import { radioContext } from "@/lib/discovery/discovery";
+import { useAppPrefs, withoutExplicit } from "@/features/settings/app-prefs";
 
-/** Plays a list of tracks from `startIndex` (tracks that can't play are left out, with a note). */
+/**
+ * Plays a list of tracks from `startIndex`. Tracks that can't play are left out, and explicit ones when this
+ * computer's setting says so (a chosen explicit song moves the start on to the next one).
+ */
 export function playTracks(source: ApiTrack[], startIndex = 0, context: PlaybackContext | null = null, options: { shuffle?: boolean } = {}): void {
-  const prepared = preparePlayback(source, startIndex);
+  const start0 = source[startIndex];
+  const allowed = withoutExplicit(source);
+  let from = start0 ? allowed.indexOf(start0) : 0;
+  if (from < 0) from = allowed.findIndex((t) => source.indexOf(t) > startIndex);
+  const prepared = preparePlayback(allowed, Math.max(0, from));
   if (prepared.tracks.length === 0) {
-    toast.error("None of these tracks can be played.");
+    toast.error(allowed.length === 0 && source.length > 0 ? "These songs are explicit, and explicit content is off in Settings." : "None of these tracks can be played.");
     return;
   }
   const player = usePlayerStore.getState();
@@ -22,13 +31,13 @@ export function playTracks(source: ApiTrack[], startIndex = 0, context: Playback
 }
 
 export function playNext(tracks: ApiTrack[] | Track[]): void {
-  const items = tracks.map((t) => ("stream_url" in t && "format" in t ? toPlayerTrack(t as ApiTrack) : (t as Track)));
+  const items = withoutExplicitItems(tracks).map((t) => ("stream_url" in t && "format" in t ? toPlayerTrack(t as ApiTrack) : (t as Track)));
   usePlayerStore.getState().playNext(items);
   toast.success(items.length === 1 ? "Plays next" : `${items.length} tracks play next`);
 }
 
 export function addToQueue(tracks: ApiTrack[] | Track[]): void {
-  const items = tracks.map((t) => ("stream_url" in t && "format" in t ? toPlayerTrack(t as ApiTrack) : (t as Track)));
+  const items = withoutExplicitItems(tracks).map((t) => ("stream_url" in t && "format" in t ? toPlayerTrack(t as ApiTrack) : (t as Track)));
   usePlayerStore.getState().addToQueue(items);
   toast.success(items.length === 1 ? "Added to the queue" : `${items.length} tracks added to the queue`);
 }
@@ -55,6 +64,13 @@ export async function addToPlaylist(playlistId: string, playlistName: string, tr
   }
 }
 
+function withoutExplicitItems(tracks: ApiTrack[] | Track[]): (ApiTrack | Track)[] {
+  const list = tracks as (ApiTrack | Track)[];
+  const kept = useAppPrefs.getState().allowExplicit ? list : list.filter((t) => !("explicit" in t && t.explicit));
+  if (kept.length < list.length) toast.info("Explicit songs are left out (explicit content is off in Settings).");
+  return kept;
+}
+
 /** A radio of similar music, starting with the track (or the artist). */
 export async function startRadio(kind: "track" | "artist", id: string, seed?: ApiTrack): Promise<void> {
   try {
@@ -64,7 +80,7 @@ export async function startRadio(kind: "track" | "artist", id: string, seed?: Ap
       toast.info("There isn’t enough similar music in the library for a radio yet.");
       return;
     }
-    playTracks(list, 0, { type: "radio", id });
+    playTracks(list, 0, radioContext(kind, id));
   } catch (error) {
     toast.error(errorMessage(error, "Couldn’t start the radio."));
   }

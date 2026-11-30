@@ -1,8 +1,8 @@
 # Sonara Desktop
 
-A music player for your [Sonara](https://github.com/Open-Sonara/Sonara) server. Sign in to your server and listen: Home, Search, Your Library, albums, artists and playlists, the queue, synced lyrics, music videos, Sonara Connect and downloads for offline listening.
+A music player for your [Sonara](https://github.com/Open-Sonara/Sonara) server. Sign in to your server and listen: Home, Search, Your Library, albums, artists and playlists, the queue, synced lyrics, music videos, an equalizer, Sonara Connect and downloads for offline listening.
 
-The desktop app is a player, not the Sonara website in a window. Managing the library (imports, downloads from sources, settings, administration) stays in the web app.
+The desktop app is a player, not the Sonara website in a window. Managing the library (imports, downloads from sources, server settings, administration) stays in the web app; your own listening settings are in the app too.
 
 **Platforms:** Windows now. macOS and Linux will be built from the same code; they aren't available yet.
 

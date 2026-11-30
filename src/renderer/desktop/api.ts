@@ -31,12 +31,17 @@ export interface DesktopApi {
   openExternal(url: string): void;
   setPreference(name: AppPreference, value: boolean): Promise<AppState>;
   checkForUpdates(): void;
+  /** A desktop notification (shown only while the window isn't in front). */
+  notify(title: string, body: string): void;
+  /** Restarts the app (for settings that apply on start). */
+  relaunch(): void;
   offline: {
     state(): Promise<OfflineState>;
     onChanged(handler: (state: OfflineState) => void): () => void;
     save(request: OfflineSaveRequest): void;
     remove(key: string): Promise<void>;
     clear(): Promise<void>;
+    openFolder(): void;
   };
 }
 
@@ -63,7 +68,9 @@ const missing: DesktopApi = {
   openExternal: () => {},
   setPreference: unavailable,
   checkForUpdates: () => {},
-  offline: { state: unavailable, onChanged: () => () => {}, save: () => {}, remove: unavailable, clear: unavailable },
+  notify: () => {},
+  relaunch: () => {},
+  offline: { state: unavailable, onChanged: () => () => {}, save: () => {}, remove: unavailable, clear: unavailable, openFolder: () => {} },
 };
 
 export function desktop(): DesktopApi {

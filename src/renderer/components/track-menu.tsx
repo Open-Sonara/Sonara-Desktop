@@ -6,6 +6,7 @@ import { queryKeys } from "@/lib/api/query-keys";
 import type { ApiTrack } from "@/lib/api/types";
 import { addToPlaylist, addToQueue, playNext, setLiked, startRadio } from "@/features/player/actions";
 import { useLibraryDialog } from "@/features/library/library-actions";
+import { useAppPrefs } from "@/features/settings/app-prefs";
 import { openTrackVideo } from "@/features/video/open-video";
 import { navigate } from "@/router";
 import { useTrackLiked } from "@/stores/likes-store";
@@ -47,6 +48,7 @@ function PlaylistItems({ kit, trackIds }: { kit: Kit; trackIds: string[] }) {
 /** What can be done with a track: the same items in the right-click menu and the "…" button's menu. */
 export function TrackMenuItems({ kit, track, extra }: { kit: Kit; track: ApiTrack; extra?: ExtraItems }) {
   const liked = useTrackLiked(track.id, track.liked ?? false);
+  const musicVideos = useAppPrefs((s) => s.musicVideos);
   return (
     <>
       <kit.Item className={menuItem} onSelect={() => playNext([track])}>
@@ -72,7 +74,7 @@ export function TrackMenuItems({ kit, track, extra }: { kit: Kit; track: ApiTrac
       </kit.Item>
       {extra?.(kit)}
       <kit.Separator className={menuSeparator} />
-      {track.has_video && (
+      {track.has_video && musicVideos && (
         <kit.Item className={menuItem} onSelect={() => void openTrackVideo(track)}>
           Watch video
         </kit.Item>
