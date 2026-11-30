@@ -1,16 +1,17 @@
-// Bundles the main process, the preload script and the picker into dist/ (what electron-builder packages).
+// Builds dist/: the main process and the preload script (esbuild), and the player (Vite).
 import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { build as viteBuild } from "vite";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 
 rmSync(dist, { recursive: true, force: true });
-mkdirSync(join(dist, "renderer"), { recursive: true });
+mkdirSync(dist, { recursive: true });
 
-const common = { bundle: true, sourcemap: true, logLevel: "warning", legalComments: "none" };
+const common = { bundle: true, sourcemap: true, logLevel: "warning", legalComments: "none", alias: { "@": join(root, "src/renderer") } };
 
 await Promise.all([
   // Main process: everything bundled (electron-updater included), so the package needs no node_modules.
@@ -33,16 +34,7 @@ await Promise.all([
     target: "chrome140",
     external: ["electron"],
   }),
-  build({
-    ...common,
-    entryPoints: [join(root, "src/renderer/picker.ts")],
-    outfile: join(dist, "renderer/picker.js"),
-    platform: "browser",
-    format: "iife",
-    target: "chrome140",
-  }),
 ]);
 
-cpSync(join(root, "src/renderer/index.html"), join(dist, "renderer/index.html"));
-cpSync(join(root, "src/renderer/picker.css"), join(dist, "renderer/picker.css"));
+await viteBuild({ configFile: join(root, "vite.config.mts"), logLevel: "warn", mode: "production" });
 cpSync(join(root, "assets"), join(dist, "assets"), { recursive: true });

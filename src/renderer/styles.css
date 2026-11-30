@@ -1,0 +1,147 @@
+@import "tailwindcss";
+
+/*
+ * The player is dark, like Sonara's dark theme: a black window frame with rounded panels, the Sonara orange for
+ * what is active. Colors are tokens so components never hard-code them.
+ */
+@theme {
+  --font-sans: "Geist Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+
+  --color-app: #000000;
+  --color-panel: #101216;
+  --color-raised: #171a1f;
+  --color-hover: #1e2228;
+  --color-active: #272c34;
+  --color-line: #242a32;
+  --color-fg: #e8ecf1;
+  --color-muted: #9aa3b0;
+  --color-brand: #ff7a45;
+  --color-brand-hover: #ff9466;
+  --color-brand-fg: #1a0b04;
+  --color-danger: #f2666b;
+  --color-success: #4cc38a;
+
+  --radius-panel: 0.625rem;
+  --shadow-menu: 0 12px 32px rgb(0 0 0 / 0.55);
+}
+
+/* Word-by-word lyrics (shared LyricLineText): each word is drawn dim with a full copy revealed as --lyrics-t passes. */
+.lyric-word {
+  --lyric-fill: clamp(0%, calc((var(--lyrics-t, 0) - var(--ws)) / max(1, var(--we) - var(--ws)) * 100%), 100%);
+  position: relative;
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.lyric-word-dim {
+  opacity: 0.45;
+}
+
+.lyric-word-fill {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--lyric-fill)) 0 0);
+}
+
+@media (forced-colors: active) {
+  .lyric-word-dim {
+    opacity: 1;
+  }
+
+  .lyric-word-fill {
+    display: none;
+  }
+}
+
+@keyframes eq {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--color-app);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    /* An app, not a document: chrome isn't selectable text. Text fields and lyrics opt back in. */
+    user-select: none;
+    cursor: default;
+  }
+
+  input,
+  textarea,
+  [data-selectable] {
+    user-select: text;
+  }
+
+  button {
+    cursor: default;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgb(255 255 255 / 0.14);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(255 255 255 / 0.26);
+    background-clip: padding-box;
+    border: 3px solid transparent;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+@layer utilities {
+  /* The custom title bar: draggable, except its controls. */
+  .app-drag {
+    -webkit-app-region: drag;
+  }
+
+  .app-no-drag {
+    -webkit-app-region: no-drag;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

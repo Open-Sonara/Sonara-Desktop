@@ -11,57 +11,56 @@ import {
   nativeTheme,
   net,
   Notification,
+  safeStorage,
   screen,
   session,
   shell,
   Tray,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
-  type MediaAccessPermissionRequest,
   type WebContents,
 } from "electron";
-import {
-  BRIDGE_VERSION,
-  Channels,
-  type BridgeInfo,
-  type ConnectResult,
-  type PickerState,
-  type PlaybackCommand,
-  type PlaybackState,
-} from "../shared/ipc";
-import { PICKER_URL, serveAppScheme } from "./app-protocol";
+import { Channels, type AppPreference, type AppState, type ConnectResult, type PlaybackCommand, type PlaybackState } from "../shared/ipc";
+import { AccountStore } from "./accounts";
+import { APP_ORIGIN, APP_URL, serveApp } from "./app-protocol";
 import { contextMenuTemplate } from "./context-menu";
 import { createLogger, type Logger } from "./log";
-import { APP_ORIGIN, decideNavigation, decideNewWindow, offServerHost, originOf } from "./navigation";
+import { decideNavigation, decideNewWindow, originOf } from "./navigation";
+import { OfflineStore, streamedTrackId, type SaveRequest } from "./offline-store";
 import { allowPermission } from "./permissions";
 import { readInstallerPreset, setAppUserModelId, setTaskbarButtons } from "./platform/windows";
 import { parsePlayback, trayTooltip } from "./playback";
+import { proxyToServer } from "./proxy";
 import { findDeepLink, parseDeepLink, parseServerAddress } from "./server-address";
-import { checkCandidates, classifyNetworkError, type FetchLike } from "./server-check";
+import { checkCandidates, type FetchLike } from "./server-check";
 import { forgetServer, rememberServer, SettingsStore } from "./settings";
+import { signInWithServerPage } from "./sign-in-window";
 import { trayMenuTemplate } from "./tray-menu";
 import { Updater } from "./updater";
+import { upstreamRequest } from "./upstream";
 import { initialBounds, MIN_SIZE } from "./window-state";
 
 const PLATFORM_NAMES: Partial<Record<NodeJS.Platform, string>> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
-const CLIENT_NAME = "Sonara Desktop";
 const HIDDEN_ARG = "--hidden";
 const ZOOM_STEP = 0.5;
+const TITLE_BAR_HEIGHT = 48;
 
 const fetchInfo: FetchLike = (url, init) => net.fetch(url, init);
 
-/** The app: one window that shows the picker or the connected server, a tray icon, updates. */
+/** The app: one window with the player, the API proxy and downloads behind it, a tray icon, updates. */
 export class DesktopApp {
   private store!: SettingsStore;
+  private accounts!: AccountStore;
+  private offline!: OfflineStore;
   private log!: Logger;
   private updater!: Updater;
   private window: BrowserWindow | null = null;
   private tray: Tray | null = null;
   private playback: PlaybackState | null = null;
-  private failure: PickerState["failure"] = null;
   private prefill: string | null = null;
   private quitting = false;
   private boundsTimer: NodeJS.Timeout | null = null;
+  private offlineTimer: NodeJS.Timeout | null = null;
   private crashes: number[] = [];
   private readonly assetsDir = join(__dirname, "assets");
   private readonly platformName = PLATFORM_NAMES[process.platform] ?? process.platform;
@@ -70,19 +69,33 @@ export class DesktopApp {
     const userData = app.getPath("userData");
     this.log = createLogger(join(userData, "logs"));
     this.store = new SettingsStore(join(userData, "settings.json"));
+    this.accounts = new AccountStore(join(userData, "accounts.json"), {
+      available: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (plain) => safeStorage.encryptString(plain).toString("base64"),
+      decrypt: (stored) => safeStorage.decryptString(Buffer.from(stored, "base64")),
+    });
+    this.offline = new OfflineStore(join(userData, "offline"), () => this.offlineChangedSoon());
     this.log.info(`Sonara ${app.getVersion()} starting (Electron ${process.versions.electron})`);
 
     if (process.platform === "win32") setAppUserModelId();
     Menu.setApplicationMenu(null);
-    serveAppScheme(join(__dirname, "renderer"));
+    serveApp({
+      rendererDir: join(__dirname, "renderer"),
+      api: (request, url) => this.handleApi(request, url),
+      serverOrigin: () => this.serverOrigin,
+    });
     this.installSessionPolicies();
     this.installIpc();
     this.applyInstallerPreset();
     if (app.isPackaged) app.setAsDefaultProtocolClient("sonara");
+    this.offline.useServer(this.serverOrigin);
 
     this.updater = new Updater(
       this.log,
-      () => this.refreshTray(),
+      () => {
+        this.refreshTray();
+        this.emitChanged();
+      },
       () => {
         this.quitting = true;
       },
@@ -97,7 +110,6 @@ export class DesktopApp {
     this.createTray();
     const link = findDeepLink(argv);
     if (link) this.handleDeepLink(link);
-    else this.openStart();
     this.updater.start();
   }
 
@@ -108,39 +120,42 @@ export class DesktopApp {
     else this.show();
   }
 
-  // ---- Servers ----
+  // ---- Servers and sign-in ----
 
   private get serverOrigin(): string | null {
     return this.store.get().current;
   }
 
-  private openStart(): void {
-    const current = this.serverOrigin;
-    if (current) this.openServer(current);
-    else this.showPicker();
+  private appState(): AppState {
+    const settings = this.store.get();
+    const current = settings.servers.find((s) => s.origin === settings.current) ?? null;
+    return {
+      appVersion: app.getVersion(),
+      platform: process.platform,
+      platformName: this.platformName,
+      deviceName: hostname().trim().slice(0, 64) || `Sonara for ${this.platformName}`,
+      server: current ? { origin: current.origin, version: current.version } : null,
+      signedIn: Boolean(current && this.accounts.token(current.origin)),
+      servers: settings.servers,
+      prefill: this.prefill,
+      preferences: {
+        closeToTray: settings.closeToTray,
+        openAtLogin: this.openAtLogin(),
+        openAtLoginSupported: app.isPackaged,
+      },
+      update: this.updater.state,
+    };
   }
 
-  private openServer(origin: string): void {
-    const win = this.window;
-    if (!win) return;
-    this.failure = null;
+  private emitChanged(): void {
+    const wc = this.window?.webContents;
+    if (wc && !wc.isDestroyed()) wc.send(Channels.changed, this.appState());
+  }
+
+  private selectServer(origin: string | null): void {
+    this.offline.useServer(origin);
     this.setPlayback(null);
-    this.log.info(`Opening ${origin}`);
-    // Failures arrive as did-fail-load, which shows the picker with what went wrong.
-    win.loadURL(`${origin}/`).catch(() => {});
-  }
-
-  private showPicker(): void {
-    const win = this.window;
-    if (!win) return;
-    this.setPlayback(null);
-    win.loadURL(PICKER_URL).catch((error: unknown) => this.log.error("Couldn't show the server picker", error));
-  }
-
-  private changeServer(): void {
-    this.failure = null;
-    this.showPicker();
-    this.show();
+    this.emitChanged();
   }
 
   private async connect(input: string): Promise<ConnectResult> {
@@ -153,21 +168,35 @@ export class DesktopApp {
     }
     this.store.update((s) => rememberServer(s, result.origin, result.version, new Date()));
     this.prefill = null;
-    // After the picker has its answer; loading the server replaces the picker page.
-    setImmediate(() => this.openServer(result.origin));
+    this.selectServer(result.origin);
     return result;
   }
 
-  private pickerState(): PickerState {
-    const settings = this.store.get();
-    return {
-      appVersion: app.getVersion(),
-      platformName: this.platformName,
-      servers: settings.servers,
-      current: settings.current,
-      failure: this.failure,
-      prefill: this.prefill,
-    };
+  private onSessionToken(origin: string, token: string | null): void {
+    const before = Boolean(this.accounts.token(origin));
+    this.accounts.setToken(origin, token);
+    if (before !== Boolean(token) && origin === this.serverOrigin) this.emitChanged();
+  }
+
+  private async handleApi(request: Request, url: URL): Promise<Response> {
+    if (request.method === "GET") {
+      // Downloads play from disk, also while the server is reachable.
+      const trackId = streamedTrackId(url.pathname);
+      if (trackId) {
+        const local = this.offline.serveTrack(trackId, request.headers.get("range"));
+        if (local) return local;
+      }
+      const art = this.offline.serveArt(`${url.pathname}${url.search}`);
+      if (art) return art;
+    }
+    const origin = this.serverOrigin;
+    if (!origin) {
+      return new Response(JSON.stringify({ error: { code: "no_server", message: "Choose a Sonara server first." } }), {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return proxyToServer(request, origin, this.accounts.token(origin), (token) => this.onSessionToken(origin, token));
   }
 
   private handleDeepLink(link: string): void {
@@ -177,10 +206,10 @@ export class DesktopApp {
       this.show();
       return;
     }
-    // Never connect straight away: the person sees the address in the picker and confirms it.
+    // Never connect straight away: the person sees the address and confirms it.
     this.prefill = parsed.server;
-    this.failure = null;
-    this.showPicker();
+    this.emitChanged();
+    this.navigate("/servers");
     this.show();
   }
 
@@ -211,9 +240,13 @@ export class DesktopApp {
       minHeight: MIN_SIZE.height,
       show: false,
       title: "Sonara",
-      backgroundColor: nativeTheme.shouldUseDarkColors ? "#0b0d10" : "#f6f7f9",
+      backgroundColor: "#000000",
       ...(app.isPackaged ? {} : { icon: join(this.assetsDir, "icon.png") }),
-      autoHideMenuBar: true,
+      // The player draws its own title bar; Windows keeps its native minimize, maximize and close buttons over it.
+      titleBarStyle: "hidden",
+      ...(process.platform === "darwin"
+        ? { trafficLightPosition: { x: 16, y: 16 } }
+        : { titleBarOverlay: { color: "#000000", symbolColor: "#e8ecf1", height: TITLE_BAR_HEIGHT } }),
       webPreferences: {
         preload: join(__dirname, "preload.js"),
         contextIsolation: true,
@@ -237,7 +270,7 @@ export class DesktopApp {
       win.show();
     };
     win.once("ready-to-show", reveal);
-    setTimeout(reveal, 1500);
+    setTimeout(reveal, 2000);
 
     win.on("close", (event) => {
       this.saveBounds();
@@ -265,11 +298,12 @@ export class DesktopApp {
     });
 
     this.wireWebContents(win.webContents);
+    win.loadURL(APP_URL).catch((error: unknown) => this.log.error("Couldn't load the player", error));
   }
 
   private wireWebContents(wc: WebContents): void {
     wc.on("will-navigate", (event) => {
-      const decision = decideNavigation(event.url, this.serverOrigin, wc.getURL());
+      const decision = decideNavigation(event.url);
       if (decision === "allow") return;
       event.preventDefault();
       if (decision === "external") this.openExternal(event.url);
@@ -278,39 +312,6 @@ export class DesktopApp {
       if (decideNewWindow(url) === "external") this.openExternal(url);
       return { action: "deny" };
     });
-
-    wc.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-      // -3 is ERR_ABORTED: another navigation replaced this one.
-      if (!isMainFrame || errorCode === -3) return;
-      const origin = originOf(validatedURL);
-      this.log.warn(`Loading ${origin ?? "a page"} failed: ${errorDescription} (${errorCode})`);
-      if (origin && origin === this.serverOrigin) {
-        const failure = classifyNetworkError(new Error(errorDescription));
-        this.failure = { origin, kind: failure.kind, message: failure.message };
-        this.showPicker();
-      }
-    });
-    wc.on("did-navigate", (_event, url, httpResponseCode) => {
-      // A new page: whatever the last one reported about playback is gone with it.
-      this.setPlayback(null);
-      const origin = originOf(url);
-      if (origin && origin === this.serverOrigin && httpResponseCode >= 500) {
-        this.log.warn(`${origin} answered ${httpResponseCode}`);
-        this.failure = {
-          origin,
-          kind: "server-error",
-          message: `The server answered with an error (${httpResponseCode}). If Sonara is starting or updating, try again in a minute.`,
-        };
-        this.showPicker();
-      }
-      this.updateTitleForSite();
-    });
-    wc.on("page-title-updated", (event) => {
-      if (offServerHost(wc.getURL(), this.serverOrigin)) {
-        event.preventDefault();
-        this.updateTitleForSite();
-      }
-    });
     wc.on("did-finish-load", () => wc.setZoomLevel(this.store.get().zoomLevel));
     wc.on("zoom-changed", (_event, direction) => this.zoom(direction === "in" ? ZOOM_STEP : -ZOOM_STEP));
     wc.on("before-input-event", (event, input) => {
@@ -318,15 +319,10 @@ export class DesktopApp {
       if (this.handleShortcut(input)) event.preventDefault();
     });
     wc.on("context-menu", (_event, params) => {
-      const url = wc.getURL();
+      // The player has its own menus for tracks and pages; this one covers text fields and selected text.
       const template = contextMenuTemplate(
         params,
-        {
-          canGoBack: wc.navigationHistory.canGoBack(),
-          canGoForward: wc.navigationHistory.canGoForward(),
-          offServer: offServerHost(url, this.serverOrigin) !== null,
-          onPicker: originOf(url) === APP_ORIGIN,
-        },
+        { canGoBack: false, canGoForward: false, offServer: false, onPicker: true },
         {
           replaceMisspelling: (word) => wc.replaceMisspelling(word),
           addToDictionary: (word) => wc.session.addWordToSpellCheckerDictionary(word),
@@ -335,34 +331,19 @@ export class DesktopApp {
           back: () => this.goBack(),
           forward: () => this.goForward(),
           reload: () => wc.reload(),
-          backToServer: () => this.backToServer(),
-          changeServer: () => this.changeServer(),
+          backToServer: () => undefined,
+          changeServer: () => this.navigate("/servers"),
         },
       );
       if (template.length > 0 && this.window) Menu.buildFromTemplate(template).popup({ window: this.window });
     });
     wc.on("render-process-gone", (_event, details) => {
-      this.log.error(`The page stopped: ${details.reason} (${details.exitCode})`);
+      this.log.error(`The player stopped: ${details.reason} (${details.exitCode})`);
       if (details.reason === "clean-exit") return;
       const now = Date.now();
       this.crashes = [...this.crashes.filter((t) => now - t < 60_000), now];
-      if (this.crashes.length > 3) {
-        this.failure = null;
-        this.showPicker();
-      } else if (this.serverOrigin) {
-        this.openServer(this.serverOrigin);
-      } else {
-        this.showPicker();
-      }
+      if (this.crashes.length <= 3) wc.loadURL(APP_URL).catch(() => undefined);
     });
-  }
-
-  /** On a sign-in page the title names that site, so it's always clear when the window isn't the server. */
-  private updateTitleForSite(): void {
-    const win = this.window;
-    if (!win) return;
-    const host = offServerHost(win.webContents.getURL(), this.serverOrigin);
-    if (host) win.setTitle(`${host} — Sonara`);
   }
 
   private handleShortcut(input: Electron.Input): boolean {
@@ -370,13 +351,8 @@ export class DesktopApp {
     if (!wc) return false;
     const ctrl = input.control || input.meta;
     const key = input.key;
-    if (key === "F12" || (ctrl && input.shift && key.toLowerCase() === "i")) {
+    if (ctrl && input.shift && key.toLowerCase() === "i") {
       wc.toggleDevTools();
-      return true;
-    }
-    if (key === "F5" || (ctrl && key.toLowerCase() === "r")) {
-      if (input.shift || (ctrl && key === "F5")) wc.reloadIgnoringCache();
-      else wc.reload();
       return true;
     }
     if ((input.alt && key === "ArrowLeft") || key === "BrowserBack") {
@@ -420,9 +396,10 @@ export class DesktopApp {
     if (history?.canGoForward()) history.goForward();
   }
 
-  private backToServer(): void {
-    if (this.serverOrigin) this.openServer(this.serverOrigin);
-    else this.showPicker();
+  /** Opens a page of the player (`/servers`, `/settings`). */
+  private navigate(route: string): void {
+    const wc = this.window?.webContents;
+    if (wc && !wc.isDestroyed()) wc.send(Channels.navigate, route);
   }
 
   private show(): void {
@@ -465,7 +442,7 @@ export class DesktopApp {
   private command(command: PlaybackCommand): void {
     const wc = this.window?.webContents;
     if (!wc || !this.playback?.available) return;
-    wc.send(Channels.bridgeCommand, command);
+    wc.send(Channels.command, command);
   }
 
   private createTray(): void {
@@ -477,6 +454,13 @@ export class DesktopApp {
 
   private openAtLogin(): boolean {
     return app.isPackaged && app.getLoginItemSettings({ args: [HIDDEN_ARG] }).openAtLogin;
+  }
+
+  private setPreference(name: AppPreference, value: boolean): void {
+    if (name === "closeToTray") this.store.update((s) => ({ ...s, closeToTray: value }));
+    if (name === "openAtLogin" && app.isPackaged) app.setLoginItemSettings({ openAtLogin: value, args: [HIDDEN_ARG] });
+    this.refreshTray();
+    this.emitChanged();
   }
 
   private refreshTray(): void {
@@ -494,15 +478,12 @@ export class DesktopApp {
       {
         show: () => this.show(),
         command: (c) => this.command(c),
-        changeServer: () => this.changeServer(),
-        setCloseToTray: (value) => {
-          this.store.update((s) => ({ ...s, closeToTray: value }));
-          this.refreshTray();
+        changeServer: () => {
+          this.navigate("/servers");
+          this.show();
         },
-        setOpenAtLogin: (value) => {
-          app.setLoginItemSettings({ openAtLogin: value, args: [HIDDEN_ARG] });
-          this.refreshTray();
-        },
+        setCloseToTray: (value) => this.setPreference("closeToTray", value),
+        setOpenAtLogin: (value) => this.setPreference("openAtLogin", value),
         checkForUpdates: () => this.updater.check(true),
         restartToUpdate: () => this.updater.restartToUpdate(),
         quit: () => {
@@ -512,6 +493,33 @@ export class DesktopApp {
       },
     );
     tray.setContextMenu(Menu.buildFromTemplate(template));
+  }
+
+  // ---- Downloads ----
+
+  private offlineChangedSoon(): void {
+    if (this.offlineTimer) return;
+    this.offlineTimer = setTimeout(() => {
+      this.offlineTimer = null;
+      const wc = this.window?.webContents;
+      if (wc && !wc.isDestroyed()) wc.send(Channels.offlineChanged, this.offline.state());
+    }, 200);
+  }
+
+  private saveOffline(raw: unknown): void {
+    const origin = this.serverOrigin;
+    if (!origin || !raw || typeof raw !== "object") return;
+    const request = raw as SaveRequest;
+    if (!Array.isArray(request.tracks) || !request.user || typeof request.user.id !== "string") return;
+    if (!["album", "playlist", "liked"].includes(request.kind)) return;
+    this.offline.save(request, (path, signal) => {
+      const token = this.accounts.token(origin);
+      return upstreamRequest(`${origin}${path}`, {
+        method: "GET",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+        signal,
+      });
+    });
   }
 
   // ---- Security ----
@@ -530,23 +538,28 @@ export class DesktopApp {
   private installSessionPolicies(): void {
     const ses = session.defaultSession;
     ses.setPermissionRequestHandler((_wc, permission, callback, details) => {
-      const media = details as MediaAccessPermissionRequest;
-      callback(
-        allowPermission(permission, this.serverOrigin, {
-          requestingOrigin: originOf(details.requestingUrl),
-          isMainFrame: details.isMainFrame,
-          mediaTypes: media.mediaTypes ?? [],
-        }),
-      );
+      callback(allowPermission(permission, APP_ORIGIN, { requestingOrigin: originOf(details.requestingUrl), isMainFrame: details.isMainFrame }));
     });
     ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>
-      allowPermission(permission, this.serverOrigin, {
-        requestingOrigin: originOf(requestingOrigin),
-        isMainFrame: details.isMainFrame,
-        mediaTypes: details.mediaType ? [details.mediaType] : [],
-      }),
+      allowPermission(permission, APP_ORIGIN, { requestingOrigin: originOf(requestingOrigin), isMainFrame: details.isMainFrame }),
     );
     ses.setDevicePermissionHandler(() => false);
+    // Sonara Connect's socket goes straight to the server: it gets the session token, and the server's own origin so
+    // its origin check passes.
+    ses.webRequest.onBeforeSendHeaders({ urls: ["ws://*/*", "wss://*/*"] }, (details, callback) => {
+      const origin = this.serverOrigin;
+      const token = origin ? this.accounts.token(origin) : null;
+      const socketOrigin = origin?.replace(/^http/, "ws");
+      if (!origin || !token || !socketOrigin || !details.url.startsWith(`${socketOrigin}/`)) {
+        callback({ requestHeaders: details.requestHeaders });
+        return;
+      }
+      const headers = { ...details.requestHeaders };
+      for (const name of Object.keys(headers)) if (/^(cookie|origin|authorization)$/i.test(name)) delete headers[name];
+      headers.Authorization = `Bearer ${token}`;
+      headers.Origin = origin;
+      callback({ requestHeaders: headers });
+    });
 
     app.on("web-contents-created", (_event, contents) => {
       contents.on("will-attach-webview", (event) => event.preventDefault());
@@ -554,49 +567,69 @@ export class DesktopApp {
     });
   }
 
-  /** The sender is the connected server's page in the window's main frame. */
-  private fromServer(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
-    const frame = event.senderFrame;
-    const current = this.serverOrigin;
-    return Boolean(this.window && event.sender === this.window.webContents && frame && !frame.parent && current && originOf(frame.url) === current);
-  }
-
-  private fromPicker(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+  /** The sender is the player in the window's main frame. */
+  private fromApp(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
     const frame = event.senderFrame;
     return Boolean(this.window && event.sender === this.window.webContents && frame && !frame.parent && originOf(frame.url) === APP_ORIGIN);
   }
 
   private installIpc(): void {
-    ipcMain.on(Channels.bridgeInfo, (event) => {
-      const info: BridgeInfo = {
-        version: BRIDGE_VERSION,
-        platform: process.platform,
-        appVersion: app.getVersion(),
-        deviceName: hostname().trim().slice(0, 64) || `Sonara for ${this.platformName}`,
-        clientName: CLIENT_NAME,
-      };
-      event.returnValue = this.fromServer(event) ? info : null;
+    const handle = (channel: string, run: (...args: unknown[]) => unknown) => {
+      ipcMain.handle(channel, (event, ...args: unknown[]) => {
+        if (!this.fromApp(event)) throw new Error("Not allowed");
+        return run(...args);
+      });
+    };
+    const on = (channel: string, run: (...args: unknown[]) => void) => {
+      ipcMain.on(channel, (event, ...args: unknown[]) => {
+        if (this.fromApp(event)) run(...args);
+      });
+    };
+
+    handle(Channels.state, () => this.appState());
+    handle(Channels.connect, (input) => this.connect(typeof input === "string" ? input : ""));
+    handle(Channels.useServer, (origin) => {
+      if (typeof origin === "string" && this.store.get().servers.some((s) => s.origin === origin)) {
+        this.store.update((s) => ({ ...s, current: origin }));
+        this.selectServer(origin);
+      }
+      return this.appState();
     });
-    ipcMain.on(Channels.bridgePlayback, (event, raw: unknown) => {
-      if (this.fromServer(event)) this.setPlayback(parsePlayback(raw));
+    handle(Channels.removeServer, (origin) => {
+      if (typeof origin === "string") {
+        const wasCurrent = origin === this.serverOrigin;
+        this.accounts.setToken(origin, null);
+        this.store.update((s) => forgetServer(s, origin));
+        if (wasCurrent) this.selectServer(null);
+      }
+      return this.appState();
+    });
+    handle(Channels.signInWithBrowser, async () => {
+      const origin = this.serverOrigin;
+      if (!origin) return { ok: false };
+      const result = await signInWithServerPage(this.window, origin);
+      if (result.ok) this.onSessionToken(origin, result.token);
+      return { ok: result.ok };
+    });
+    handle(Channels.signOut, () => {
+      const origin = this.serverOrigin;
+      if (origin) this.onSessionToken(origin, null);
+      this.setPlayback(null);
+      return this.appState();
+    });
+    handle(Channels.setPreference, (name, value) => {
+      if ((name === "closeToTray" || name === "openAtLogin") && typeof value === "boolean") this.setPreference(name, value);
+      return this.appState();
+    });
+    on(Channels.checkForUpdates, () => this.updater.check(true));
+    on(Channels.setPlayback, (raw) => this.setPlayback(parsePlayback(raw)));
+    on(Channels.openExternal, (url) => {
+      if (typeof url === "string") this.openExternal(url);
     });
 
-    ipcMain.handle(Channels.pickerState, (event) => {
-      if (!this.fromPicker(event)) throw new Error("Not allowed");
-      return this.pickerState();
-    });
-    ipcMain.handle(Channels.pickerConnect, (event, input: unknown) => {
-      if (!this.fromPicker(event)) throw new Error("Not allowed");
-      return this.connect(typeof input === "string" ? input : "");
-    });
-    ipcMain.handle(Channels.pickerRemove, (event, origin: unknown) => {
-      if (!this.fromPicker(event)) throw new Error("Not allowed");
-      if (typeof origin === "string") {
-        this.store.update((s) => forgetServer(s, origin));
-        if (this.failure?.origin === origin) this.failure = null;
-      }
-      return this.pickerState();
-    });
+    handle(Channels.offlineState, () => this.offline.state());
+    on(Channels.offlineSave, (request) => this.saveOffline(request));
+    handle(Channels.offlineRemove, (key) => (typeof key === "string" ? this.offline.remove(key) : undefined));
+    handle(Channels.offlineClear, () => this.offline.clear());
   }
 }
-

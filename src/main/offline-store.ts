@@ -1,0 +1,352 @@
+import { createHash } from "node:crypto";
+import { createReadStream, createWriteStream, readFileSync } from "node:fs";
+import { mkdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { artworkUrl, ARTWORK_SIZES } from "../renderer/lib/library/track-mapping";
+import {
+  collectionKey,
+  offlineDownloadUrl,
+  planSync,
+  tracksOnlyIn,
+  type OfflineCollection,
+  type OfflineKind,
+  type OfflineQuality,
+} from "../renderer/lib/offline/bookkeeping";
+import type { Track } from "../renderer/lib/player/types";
+import { headerValue, type UpstreamResponse } from "./upstream";
+
+/**
+ * Offline listening: downloaded tracks and their artwork as files in the app's data folder (one folder per server),
+ * with an index of what belongs to which saved album, playlist or Liked Songs. The API proxy plays these files instead
+ * of streaming whenever a track is downloaded, so the player needs no special offline path.
+ */
+
+export interface OfflineUser {
+  id: string;
+  username: string;
+  display_name: string;
+}
+
+export interface OfflineTrackFile {
+  id: string;
+  size: number;
+  quality: OfflineQuality;
+  savedAt: number;
+  type: string;
+  track: Track;
+}
+
+interface OfflineIndex {
+  version: 1;
+  user: OfflineUser | null;
+  collections: OfflineCollection[];
+  tracks: Record<string, OfflineTrackFile>;
+  art: Record<string, { file: string; type: string }>;
+}
+
+export interface OfflineProgress {
+  done: number;
+  total: number;
+  failed: number;
+}
+
+export interface OfflineState {
+  user: OfflineUser | null;
+  collections: OfflineCollection[];
+  tracks: OfflineTrackFile[];
+  bytes: number;
+  freeBytes: number | null;
+  progress: Record<string, OfflineProgress>;
+  /** The last save that stopped early, in words. */
+  problem: string | null;
+}
+
+export interface SaveRequest {
+  kind: OfflineKind;
+  id: string | null;
+  name: string;
+  artworkUrl: string | null;
+  tracks: Track[];
+  quality: OfflineQuality;
+  formats: string[];
+  user: OfflineUser;
+}
+
+export type Fetcher = (path: string, signal?: AbortSignal) => Promise<UpstreamResponse>;
+
+const MIN_FREE_BYTES = 500 * 1024 * 1024;
+const TRACK_STREAM = /^\/api\/v1\/tracks\/([0-9a-fA-F-]{36})\/stream$/;
+
+const emptyIndex = (): OfflineIndex => ({ version: 1, user: null, collections: [], tracks: {}, art: {} });
+
+function hash(value: string): string {
+  return createHash("sha256").update(value).digest("hex").slice(0, 32);
+}
+
+/** `bytes=500-` / `bytes=0-1023` → an inclusive range within `size`, or null for anything else. */
+export function parseRange(header: string | null, size: number): { start: number; end: number } | null {
+  const match = header ? /^bytes=(\d*)-(\d*)$/.exec(header.trim()) : null;
+  if (!match || size === 0) return null;
+  const [, from = "", to = ""] = match;
+  if (!from && !to) return null;
+  let start: number;
+  let end: number;
+  if (!from) {
+    start = Math.max(0, size - Number(to));
+    end = size - 1;
+  } else {
+    start = Number(from);
+    end = to ? Math.min(Number(to), size - 1) : size - 1;
+  }
+  if (start > end || start >= size) return null;
+  return { start, end };
+}
+
+/** The track id when a request path streams a track. */
+export function streamedTrackId(pathname: string): string | null {
+  return TRACK_STREAM.exec(pathname)?.[1]?.toLowerCase() ?? null;
+}
+
+export class OfflineStore {
+  private dir: string | null = null;
+  private index: OfflineIndex = emptyIndex();
+  private progress: Record<string, OfflineProgress> = {};
+  private problem: string | null = null;
+  private freeBytes: number | null = null;
+  private jobs: Promise<void> = Promise.resolve();
+  private abort = new AbortController();
+
+  constructor(
+    private readonly root: string,
+    private readonly onChange: () => void,
+  ) {}
+
+  /** Switches to the downloads of another server (or none). */
+  useServer(origin: string | null): void {
+    this.abort.abort();
+    this.abort = new AbortController();
+    this.progress = {};
+    this.problem = null;
+    this.dir = origin ? join(this.root, hash(origin)) : null;
+    this.index = emptyIndex();
+    if (this.dir) {
+      try {
+        const raw = JSON.parse(readFileSync(join(this.dir, "index.json"), "utf8")) as OfflineIndex;
+        if (raw?.version === 1) this.index = { ...emptyIndex(), ...raw };
+      } catch {
+        // Nothing downloaded from this server yet.
+      }
+    }
+    void this.refreshFreeSpace();
+  }
+
+  state(): OfflineState {
+    const tracks = Object.values(this.index.tracks);
+    return {
+      user: this.index.user,
+      collections: [...this.index.collections].sort((a, b) => b.savedAt - a.savedAt),
+      tracks,
+      bytes: tracks.reduce((sum, t) => sum + t.size, 0),
+      freeBytes: this.freeBytes,
+      progress: { ...this.progress },
+      problem: this.problem,
+    };
+  }
+
+  hasTrack(id: string): boolean {
+    return Boolean(this.index.tracks[id.toLowerCase()]);
+  }
+
+  /** Saves (or re-syncs) a collection in the background; one save at a time. */
+  save(request: SaveRequest, fetch: Fetcher): void {
+    const key = collectionKey(request.kind, request.id);
+    this.progress[key] = { done: 0, total: 0, failed: 0 };
+    this.onChange();
+    const signal = this.abort.signal;
+    this.jobs = this.jobs.then(() => this.runSave(request, key, fetch, signal)).catch((error: unknown) => {
+      this.problem = error instanceof Error ? error.message : "Couldn’t download everything.";
+    }).finally(() => {
+      delete this.progress[key];
+      void this.refreshFreeSpace().then(() => this.onChange());
+    });
+  }
+
+  async remove(key: string): Promise<void> {
+    await this.forget(tracksOnlyIn(this.index.collections, key));
+    this.index.collections = this.index.collections.filter((c) => c.key !== key);
+    await this.persist();
+    await this.refreshFreeSpace();
+    this.onChange();
+  }
+
+  /** Removes every download of this server. */
+  async clear(): Promise<void> {
+    this.abort.abort();
+    this.abort = new AbortController();
+    this.progress = {};
+    if (this.dir) await rm(this.dir, { recursive: true, force: true });
+    const user = this.index.user;
+    this.index = { ...emptyIndex(), user };
+    await this.persist();
+    await this.refreshFreeSpace();
+    this.onChange();
+  }
+
+  /** A downloaded track as the API would stream it (Range requests included), or null when it isn't downloaded. */
+  serveTrack(id: string, range: string | null): Response | null {
+    const record = this.index.tracks[id.toLowerCase()];
+    if (!record || !this.dir) return null;
+    const file = join(this.dir, "tracks", record.id);
+    const part = parseRange(range, record.size);
+    const headers = new Headers({ "content-type": record.type, "accept-ranges": "bytes", "x-sonara-offline": "1" });
+    if (part) {
+      headers.set("content-range", `bytes ${part.start}-${part.end}/${record.size}`);
+      headers.set("content-length", String(part.end - part.start + 1));
+      const stream = createReadStream(file, { start: part.start, end: part.end });
+      return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, { status: 206, headers });
+    }
+    headers.set("content-length", String(record.size));
+    return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream<Uint8Array>, { status: 200, headers });
+  }
+
+  /** Saved artwork for an exact artwork URL (`/api/v1/…?size=128`). */
+  serveArt(pathAndQuery: string): Response | null {
+    const art = this.index.art[pathAndQuery];
+    if (!art || !this.dir) return null;
+    const stream = createReadStream(join(this.dir, "art", art.file));
+    return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
+      status: 200,
+      headers: { "content-type": art.type, "cache-control": "max-age=3600", "x-sonara-offline": "1" },
+    });
+  }
+
+  private async runSave(request: SaveRequest, key: string, fetch: Fetcher, signal: AbortSignal): Promise<void> {
+    if (!this.dir) return;
+    if (this.index.user && this.index.user.id !== request.user.id) {
+      // Someone else signed in on this server: the previous person's downloads go.
+      await rm(this.dir, { recursive: true, force: true });
+      this.index = emptyIndex();
+    }
+    this.index.user = request.user;
+    await mkdir(join(this.dir, "tracks"), { recursive: true });
+    await mkdir(join(this.dir, "art"), { recursive: true });
+    this.problem = null;
+
+    const trackIds = request.tracks.map((t) => t.id.toLowerCase());
+    const plan = planSync(this.index.collections, key, trackIds, new Set(Object.keys(this.index.tracks)));
+    const previous = this.index.collections.find((c) => c.key === key);
+    const collection: OfflineCollection = {
+      key,
+      kind: request.kind,
+      id: request.id,
+      name: request.name,
+      artworkUrl: request.artworkUrl,
+      trackIds,
+      savedAt: previous?.savedAt ?? Date.now(),
+      syncedAt: Date.now(),
+    };
+    this.index.collections = [collection, ...this.index.collections.filter((c) => c.key !== key)];
+    await this.forget(plan.orphaned);
+    await this.persist();
+
+    const byId = new Map(request.tracks.map((t) => [t.id.toLowerCase(), t]));
+    const progress: OfflineProgress = { done: 0, total: plan.download.length, failed: 0 };
+    this.progress[key] = progress;
+    this.onChange();
+    await this.saveArtwork(request.artworkUrl, fetch, signal);
+
+    for (const id of plan.download) {
+      if (signal.aborted) return;
+      await this.refreshFreeSpace();
+      if (this.freeBytes !== null && this.freeBytes < MIN_FREE_BYTES) {
+        throw new Error("There isn’t enough free disk space for more downloads.");
+      }
+      const track = byId.get(id);
+      const ok = track ? await this.saveTrack(track, request, fetch, signal) : false;
+      if (ok) progress.done += 1;
+      else progress.failed += 1;
+      this.onChange();
+    }
+    if (progress.failed > 0) {
+      this.problem = `${progress.failed} of ${progress.total} tracks in “${request.name}” couldn’t be downloaded.`;
+    }
+  }
+
+  private async saveTrack(track: Track, request: SaveRequest, fetch: Fetcher, signal: AbortSignal): Promise<boolean> {
+    if (!this.dir) return false;
+    const id = track.id.toLowerCase();
+    const temp = join(this.dir, "tracks", `${id}.part`);
+    try {
+      const response = await fetch(offlineDownloadUrl(track.stream_url, request.quality, request.formats), signal);
+      if (response.status !== 200) {
+        response.body.resume();
+        return false;
+      }
+      await pipeline(response.body, createWriteStream(temp), { signal });
+      await rename(temp, join(this.dir, "tracks", id));
+      const size = (await stat(join(this.dir, "tracks", id))).size;
+      this.index.tracks[id] = {
+        id,
+        size,
+        quality: request.quality,
+        savedAt: Date.now(),
+        type: headerValue(response.headers, "content-type") ?? "audio/mpeg",
+        track,
+      };
+      await this.saveArtwork(track.artwork_url, fetch, signal);
+      await this.persist();
+      return true;
+    } catch {
+      await rm(temp, { force: true });
+      return false;
+    }
+  }
+
+  private async saveArtwork(url: string | null, fetch: Fetcher, signal: AbortSignal): Promise<void> {
+    if (!url || !this.dir) return;
+    for (const size of ARTWORK_SIZES) {
+      const key = artworkUrl(url, size);
+      if (!key || this.index.art[key]) continue;
+      try {
+        const response = await fetch(key, signal);
+        if (response.status !== 200) {
+          response.body.resume();
+          continue;
+        }
+        const file = hash(key);
+        await pipeline(response.body, createWriteStream(join(this.dir, "art", file)), { signal });
+        this.index.art[key] = { file, type: headerValue(response.headers, "content-type") ?? "image/webp" };
+      } catch {
+        // Artwork is a nicety; the track still plays.
+      }
+    }
+  }
+
+  private async forget(ids: string[]): Promise<void> {
+    if (!this.dir) return;
+    for (const id of ids) {
+      delete this.index.tracks[id];
+      await rm(join(this.dir, "tracks", id), { force: true });
+    }
+  }
+
+  private async persist(): Promise<void> {
+    if (!this.dir) return;
+    await mkdir(this.dir, { recursive: true });
+    const file = join(this.dir, "index.json");
+    await writeFile(`${file}.tmp`, JSON.stringify(this.index), "utf8");
+    await rename(`${file}.tmp`, file);
+  }
+
+  private async refreshFreeSpace(): Promise<void> {
+    try {
+      await mkdir(this.root, { recursive: true });
+      const info = await statfs(this.root);
+      this.freeBytes = Number(info.bavail) * Number(info.bsize);
+    } catch {
+      this.freeBytes = null;
+    }
+  }
+}

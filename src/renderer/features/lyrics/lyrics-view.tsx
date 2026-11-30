@@ -1,0 +1,122 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { sendRemoteCommand, useDisplayedTrack, useRemotePosition, useRemoteState } from "@/components/connect/use-remote";
+import { useLyricsClock, LyricLineText } from "@/components/player/lyric-line-text";
+import { useLyricsPrefs } from "@/components/player/use-lyrics-prefs";
+import { Spinner } from "@/components/ui";
+import { tracksApi } from "@/lib/api/endpoints";
+import { activeLineIndex, lyricsView, seekTimeForLine, LYRICS_SOURCE_LABELS } from "@/lib/player/lyrics";
+import { cn } from "@/lib/utils";
+import { usePlayerStore } from "@/stores/player-store";
+
+export const lyricsKey = (trackId: string) => ["lyrics", trackId] as const;
+
+/** The playing position in seconds: this computer's player, or the device it controls. */
+function usePosition(remote: boolean): { seconds: number; playing: boolean } {
+  const local = usePlayerStore((s) => s.currentTime);
+  const localPlaying = usePlayerStore((s) => s.isPlaying);
+  const remotePosition = useRemotePosition();
+  const remoteState = useRemoteState();
+  return remote ? { seconds: remotePosition, playing: Boolean(remoteState?.playing) } : { seconds: local, playing: localPlaying };
+}
+
+/**
+ * The playing song's lyrics: timed lines that follow the music (word by word where the lyrics have word timings),
+ * select a line to jump there; plain lyrics as text. `size` picks the panel or the full-screen look.
+ */
+export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
+  const { track, remote } = useDisplayedTrack();
+  const trackId = track?.id ?? null;
+  const queryClient = useQueryClient();
+  const { prefs } = useLyricsPrefs();
+  const lyrics = useQuery({ queryKey: lyricsKey(trackId ?? ""), queryFn: () => tracksApi.lyrics(trackId!), enabled: Boolean(trackId), staleTime: 5 * 60_000 });
+  const lookup = useMutation({
+    mutationFn: (id: string) => tracksApi.fetchLyrics(id),
+    onSuccess: (data, id) => queryClient.setQueryData(lyricsKey(id), data),
+  });
+  const asked = useRef<string | null>(null);
+
+  // Never looked up yet: ask the server to find them once.
+  useEffect(() => {
+    const data = lyrics.data;
+    if (!trackId || !data || asked.current === trackId) return;
+    if (data.status === "unknown" && data.lookup === "available") {
+      asked.current = trackId;
+      lookup.mutate(trackId);
+    }
+  }, [trackId, lyrics.data, lookup]);
+
+  const view = lyricsView(lyrics.data, lookup.isPending);
+  const { seconds, playing } = usePosition(Boolean(remote));
+  const offset = lyrics.data?.offset_ms ?? 0;
+  const lines = useMemo(() => lyrics.data?.lines ?? [], [lyrics.data]);
+  const active = view === "synced" ? activeLineIndex(lines, seconds * 1000, offset) : -1;
+  const container = useRef<HTMLDivElement>(null);
+  const [manualUntil, setManualUntil] = useState(0);
+  useLyricsClock(container, seconds, playing, offset, view === "synced" && prefs.word_highlight);
+
+  // Keep the current line in view, unless the listener scrolled in the last few seconds.
+  useEffect(() => {
+    if (active < 0 || Date.now() < manualUntil || !prefs.auto_scroll) return;
+    const el = container.current?.querySelector<HTMLElement>(`[data-line="${active}"]`);
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [active, manualUntil, prefs.auto_scroll]);
+
+  const seek = (seconds: number) => (remote ? sendRemoteCommand("seek", Math.round(seconds * 1000)) : usePlayerStore.getState().seek(seconds));
+
+  if (!track) return <p className="px-4 py-10 text-center text-sm text-muted">Play a song to see its lyrics.</p>;
+  if (view === "loading" || view === "looking") {
+    return (
+      <div className="grid place-items-center gap-3 py-16 text-sm text-muted">
+        <Spinner label={view === "looking" ? "Looking for lyrics" : "Loading lyrics"} />
+        {view === "looking" && <p>Looking for lyrics…</p>}
+      </div>
+    );
+  }
+  if (view !== "synced" && view !== "plain") {
+    const message = {
+      none: "No lyrics for this song yet.",
+      instrumental: "This song is instrumental.",
+      error: "Lyrics couldn’t be looked up right now.",
+      disabled: "Looking up lyrics is turned off on this server.",
+    }[view];
+    return <p className="px-4 py-16 text-center text-sm text-muted">{message}</p>;
+  }
+
+  const big = size === "full";
+  const source = lyrics.data?.source ? LYRICS_SOURCE_LABELS[lyrics.data.source] : null;
+  return (
+    <div
+      ref={container}
+      data-selectable
+      onWheel={() => setManualUntil(Date.now() + 4000)}
+      className={cn("h-full overflow-y-auto", big ? "px-10 py-16" : "px-5 py-6")}
+    >
+      {view === "plain" ? (
+        <p className={cn("whitespace-pre-line font-semibold leading-relaxed", big ? "text-3xl" : "text-lg")}>{lyrics.data?.plain}</p>
+      ) : (
+        <ol className={cn("grid font-bold tracking-tight", big ? "gap-5 text-[2.6rem] leading-tight" : "gap-3 text-[1.35rem] leading-snug")}>
+          {lines.map((line, i) => {
+            const past = i < active;
+            return (
+              <li key={`${line.time_ms}-${i}`} data-line={i}>
+                <button
+                  type="button"
+                  onClick={() => seek(seekTimeForLine(line, offset))}
+                  aria-current={i === active ? "true" : undefined}
+                  className={cn(
+                    "text-left transition-colors duration-200",
+                    i === active ? "text-fg" : past && prefs.dim_past ? "text-fg/35 hover:text-fg/70" : "text-fg/55 hover:text-fg/80",
+                  )}
+                >
+                  <LyricLineText line={line} nextMs={lines[i + 1]?.time_ms ?? null} active={i === active} prefs={prefs} />
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {source && <p className="mt-10 text-xs text-muted">Lyrics: {source}</p>}
+    </div>
+  );
+}

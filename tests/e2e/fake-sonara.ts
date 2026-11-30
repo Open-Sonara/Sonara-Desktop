@@ -1,0 +1,239 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
+/**
+ * Just enough of the Sonara API for the player's end-to-end tests: sign-in with a session cookie, Your Library, Home,
+ * one album with two short tracks (generated WAV files, Range requests included), lyrics and the queue.
+ */
+
+export const TOKEN = "test-session-token";
+const USER_ID = "11111111-1111-4111-8111-111111111111";
+export const ALBUM_ID = "22222222-2222-4222-8222-222222222222";
+const ARTIST = { id: "33333333-3333-4333-8333-333333333333", name: "Aurora Lane" };
+export const TRACK_IDS = ["44444444-4444-4444-8444-444444444441", "44444444-4444-4444-8444-444444444442"];
+
+function wav(seconds: number): Buffer {
+  const rate = 8000;
+  const samples = rate * seconds;
+  const data = Buffer.alloc(samples * 2);
+  for (let i = 0; i < samples; i++) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 6000), i * 2);
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+const AUDIO = wav(20);
+
+const track = (id: string, n: number) => ({
+  id,
+  title: n === 1 ? "Night Drive" : "Neon Rain",
+  artists: [ARTIST],
+  album: { id: ALBUM_ID, title: "City Lights" },
+  album_artist: ARTIST,
+  duration_ms: 20_000,
+  track_number: n,
+  disc_number: 1,
+  year: 2026,
+  explicit: false,
+  version_tags: [],
+  artwork_url: null,
+  stream_url: `/api/v1/tracks/${id}/stream`,
+  added_at: "2026-11-01T00:00:00Z",
+  format: null,
+  liked: false,
+});
+
+const TRACKS = TRACK_IDS.map((id, i) => track(id, i + 1));
+
+const user = {
+  id: USER_ID,
+  username: "zoey",
+  display_name: "Zoey",
+  email: null,
+  is_active: true,
+  roles: ["user"],
+  permissions: ["library.view", "library.stream"],
+  history_enabled: true,
+  email_verified: false,
+  two_factor_enabled: false,
+  password_set: true,
+  restrictions: { hide_explicit: false, library_root_ids: [] },
+  created_at: "2026-11-01T00:00:00Z",
+  last_login_at: "2026-11-30T00:00:00Z",
+};
+
+const session = {
+  user,
+  preferences: { theme: "dark", accent_color: null, streaming_quality: "original", custom_bitrate_kbps: null, preferences: {} },
+  csrf_token: "csrf",
+  session: { id: "55555555-5555-4555-8555-555555555555", expires_at: "2027-02-01T00:00:00Z" },
+  features: { offline_downloads: true, webhooks: false, single_sign_on: false, demo: null },
+};
+
+const entry = (kind: string, id: string | null, title: string, subtitle: string | null) => ({
+  key: `${kind}:${id ?? ""}`,
+  kind,
+  id,
+  title,
+  subtitle,
+  description: null,
+  artwork_url: null,
+  cover_urls: [],
+  folder_id: null,
+  position: null,
+  pinned: false,
+  creator: null,
+  is_owner: true,
+  track_count: 2,
+  duration_ms: 40_000,
+  added_at: null,
+  last_played_at: null,
+  play_count: 0,
+  hidden: false,
+  actions: [],
+  destination: null,
+});
+
+const LYRICS = {
+  track_id: TRACK_IDS[0],
+  status: "found",
+  source: "user",
+  synced: true,
+  word_synced: false,
+  lines: [
+    { time_ms: 0, text: "Headlights on the highway", words: [] },
+    { time_ms: 4000, text: "Neon in the rain", words: [] },
+    { time_ms: 9000, text: "We drive until the morning", words: [] },
+  ],
+  plain: null,
+  lrc: null,
+  language: "en",
+  offset_ms: 0,
+  locked: false,
+  fetched_at: null,
+  next_retry_at: null,
+  error: null,
+  lookup: "not_needed",
+  share: "disabled",
+  share_reason: null,
+  can_report: false,
+};
+
+export interface FakeSonara {
+  origin: string;
+  /** Requests the server saw, as "METHOD /path" with whether they carried the session token. */
+  seen: { path: string; authorized: boolean }[];
+  close(): Promise<void>;
+}
+
+function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+  res.writeHead(status, { "content-type": "application/json", ...headers });
+  res.end(JSON.stringify(body));
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve) => {
+    let data = "";
+    req.on("data", (chunk) => (data += chunk));
+    req.on("end", () => resolve(data));
+  });
+}
+
+export async function startFakeSonara(port = 0): Promise<FakeSonara> {
+  const seen: FakeSonara["seen"] = [];
+  const server: Server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const path = url.pathname;
+    const authorized = req.headers.authorization === `Bearer ${TOKEN}`;
+    seen.push({ path: `${req.method} ${path}`, authorized });
+    const body = req.method === "POST" || req.method === "PUT" || req.method === "PATCH" ? await readBody(req) : "";
+
+    if (path === "/api/v1/system/info") return json(res, 200, { name: "Sonara", version: "9.9.9", api_version: "v1", setup_completed: true });
+    if (path === "/api/v1/auth/oidc") return json(res, 200, { enabled: false, provider_name: null });
+    if (path === "/api/v1/auth/demo") return json(res, 200, { enabled: false, guest_hours: null, restricted: {} });
+    if (path === "/api/v1/auth/login" && req.method === "POST") {
+      const { username, password } = JSON.parse(body || "{}") as { username?: string; password?: string };
+      if (username !== "zoey" || password !== "secret") return json(res, 401, { error: { code: "invalid_credentials", message: "Wrong user name or password." } });
+      return json(res, 200, { ...session, token: null }, { "set-cookie": `sonara_session=${TOKEN}; HttpOnly; Path=/; SameSite=Lax` });
+    }
+    if (path === "/api/v1/auth/logout" && req.method === "POST") {
+      res.writeHead(204, { "set-cookie": "sonara_session=; Max-Age=0; Path=/" });
+      return res.end();
+    }
+
+    if (!authorized) return json(res, 401, { error: { code: "not_authenticated", message: "Sign in first." } });
+
+    if (path === "/api/v1/auth/me") return json(res, 200, session);
+    if (path === "/api/v1/me/library") return json(res, 200, { filter: "all", sort: "custom", items: [entry("liked", null, "Liked Songs", null), entry("album", ALBUM_ID, "City Lights", ARTIST.name)] });
+    if (path === "/api/v1/me/library/recent") return json(res, 200, { items: [entry("album", ALBUM_ID, "City Lights", ARTIST.name)] });
+    if (path === "/api/v1/recommendations/home") return json(res, 200, { cold_start: false, sections: [{ id: "new", title: "New in your library", subtitle: null, mixes: [], tracks: TRACKS }] });
+    if (path === `/api/v1/albums/${ALBUM_ID}`) {
+      return json(res, 200, {
+        id: ALBUM_ID,
+        title: "City Lights",
+        artist: ARTIST,
+        year: 2026,
+        album_type: "album",
+        compilation: false,
+        track_count: 2,
+        duration_ms: 40_000,
+        artwork_url: null,
+        added_at: "2026-11-01T00:00:00Z",
+        release_date: "2026-11-01",
+        label: null,
+        total_discs: 1,
+        artwork_colors: null,
+        tracks: TRACKS,
+      });
+    }
+    const stream = /^\/api\/v1\/tracks\/([0-9a-f-]+)\/stream$/.exec(path);
+    if (stream) {
+      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+      if (range) {
+        const start = Number(range[1] || 0);
+        const end = range[2] ? Math.min(Number(range[2]), AUDIO.length - 1) : AUDIO.length - 1;
+        res.writeHead(206, { "content-type": "audio/wav", "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${AUDIO.length}`, "content-length": String(end - start + 1) });
+        return res.end(AUDIO.subarray(start, end + 1));
+      }
+      res.writeHead(200, { "content-type": "audio/wav", "accept-ranges": "bytes", "content-length": String(AUDIO.length) });
+      return res.end(AUDIO);
+    }
+    if (/^\/api\/v1\/tracks\/[0-9a-f-]+\/lyrics$/.test(path)) return json(res, 200, { ...LYRICS, track_id: path.split("/")[4] });
+    if (/^\/api\/v1\/tracks\/[0-9a-f-]+\/videos$/.test(path)) return json(res, 200, { items: [], kinds: [] });
+    if (path === "/api/v1/playback/queue" && req.method === "GET") return json(res, 404, { error: { code: "not_found", message: "No queue yet." } });
+    if (path === "/api/v1/playback/queue") {
+      return json(res, 200, { tracks: [], current_index: 0, position_ms: 0, shuffle: false, repeat_mode: "off", context: null, version: 1, updated_at: "2026-11-30T00:00:00Z" });
+    }
+    if (path === "/api/v1/playback/events") return json(res, 200, { ok: true });
+    if (path === "/api/v1/devices" && req.method === "POST") {
+      const device = JSON.parse(body || "{}") as { name?: string; device_type?: string };
+      return json(res, 201, { id: "66666666-6666-4666-8666-666666666666", name: device.name, device_type: device.device_type, client_name: null, client_version: null, quality_override: null, last_active_at: null, created_at: "2026-11-30T00:00:00Z", online: true, active: false });
+    }
+    if (path === "/api/v1/me/favorites/tracks") return json(res, 200, { items: [], next_cursor: null });
+    return json(res, 404, { error: { code: "not_found", message: "Not in the test server." } });
+  });
+  // The Connect socket isn't faked: refuse upgrades so the player just keeps retrying.
+  server.on("upgrade", (_req, socket) => socket.destroy());
+  await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
+  const address = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${address.port}`,
+    seen,
+    close: () =>
+      new Promise((done) => {
+        server.closeAllConnections();
+        server.close(() => done());
+      }),
+  };
+}

@@ -1,0 +1,111 @@
+import { useQuery } from "@tanstack/react-query";
+import { ContextMenu, DropdownMenu } from "radix-ui";
+import type { ReactNode } from "react";
+import { playlistsApi } from "@/lib/api/endpoints";
+import { queryKeys } from "@/lib/api/query-keys";
+import type { ApiTrack } from "@/lib/api/types";
+import { addToPlaylist, addToQueue, playNext, setLiked, startRadio } from "@/features/player/actions";
+import { openTrackVideo } from "@/features/video/open-video";
+import { navigate } from "@/router";
+import { useTrackLiked } from "@/stores/likes-store";
+
+export type MenuKit = typeof ContextMenu | typeof DropdownMenu;
+type Kit = MenuKit;
+export type ExtraItems = (kit: MenuKit) => ReactNode;
+
+export const menuContent =
+  "z-50 min-w-[220px] overflow-hidden rounded-md border border-line bg-raised p-1 text-[13px] text-fg shadow-menu";
+export const menuItem =
+  "flex h-9 cursor-default select-none items-center gap-2.5 rounded-sm px-2.5 outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-hover";
+export const menuSeparator = "my-1 h-px bg-line";
+
+function PlaylistItems({ kit, trackIds }: { kit: Kit; trackIds: string[] }) {
+  const playlists = useQuery({ queryKey: queryKeys.playlists, queryFn: playlistsApi.list, staleTime: 60_000 });
+  const editable = (playlists.data?.playlists ?? []).filter((p) => p.access?.can_add ?? p.is_owner);
+  if (playlists.isPending) return <kit.Item className={menuItem} disabled>Loading playlists…</kit.Item>;
+  if (editable.length === 0) return <kit.Item className={menuItem} disabled>No playlists you can add to</kit.Item>;
+  return (
+    <>
+      {editable.slice(0, 40).map((p) => (
+        <kit.Item key={p.id} className={menuItem} onSelect={() => void addToPlaylist(p.id, p.name, trackIds)}>
+          <span className="truncate">{p.name}</span>
+        </kit.Item>
+      ))}
+    </>
+  );
+}
+
+/** What can be done with a track: the same items in the right-click menu and the "…" button's menu. */
+export function TrackMenuItems({ kit, track, extra }: { kit: Kit; track: ApiTrack; extra?: ExtraItems }) {
+  const liked = useTrackLiked(track.id, track.liked ?? false);
+  return (
+    <>
+      <kit.Item className={menuItem} onSelect={() => playNext([track])}>
+        Play next
+      </kit.Item>
+      <kit.Item className={menuItem} onSelect={() => addToQueue([track])}>
+        Add to queue
+      </kit.Item>
+      <kit.Item className={menuItem} onSelect={() => void startRadio("track", track.id, track)}>
+        Start radio
+      </kit.Item>
+      <kit.Separator className={menuSeparator} />
+      <kit.Sub>
+        <kit.SubTrigger className={menuItem}>Add to playlist</kit.SubTrigger>
+        <kit.Portal>
+          <kit.SubContent className={`${menuContent} max-h-[60vh] overflow-y-auto`} sideOffset={4}>
+            <PlaylistItems kit={kit} trackIds={[track.id]} />
+          </kit.SubContent>
+        </kit.Portal>
+      </kit.Sub>
+      <kit.Item className={menuItem} onSelect={() => void setLiked(track.id, !liked)}>
+        {liked ? "Remove from Liked Songs" : "Save to Liked Songs"}
+      </kit.Item>
+      {extra?.(kit)}
+      <kit.Separator className={menuSeparator} />
+      {track.has_video && (
+        <kit.Item className={menuItem} onSelect={() => void openTrackVideo(track)}>
+          Watch video
+        </kit.Item>
+      )}
+      {track.album && (
+        <kit.Item className={menuItem} onSelect={() => navigate(`/album/${track.album!.id}`)}>
+          Go to album
+        </kit.Item>
+      )}
+      {track.artists.map((a) => (
+        <kit.Item key={a.id} className={menuItem} onSelect={() => navigate(`/artist/${a.id}`)}>
+          <span className="truncate">Go to {track.artists.length > 1 ? a.name : "artist"}</span>
+        </kit.Item>
+      ))}
+    </>
+  );
+}
+
+/** Right-click on a track row. */
+export function TrackContextMenu({ track, children, extra }: { track: ApiTrack; children: ReactNode; extra?: ExtraItems }) {
+  return (
+    <ContextMenu.Root modal={false}>
+      <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className={menuContent} collisionPadding={8}>
+          <TrackMenuItems kit={ContextMenu} track={track} extra={extra} />
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  );
+}
+
+/** The "…" button's menu for a track. */
+export function TrackDropdown({ track, trigger, extra }: { track: ApiTrack; trigger: ReactNode; extra?: ExtraItems }) {
+  return (
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className={menuContent} align="end" collisionPadding={8}>
+          <TrackMenuItems kit={DropdownMenu} track={track} extra={extra} />
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}

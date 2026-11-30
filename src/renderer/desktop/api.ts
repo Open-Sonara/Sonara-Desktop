@@ -1,0 +1,76 @@
+import type { OfflineState, OfflineUser } from "../../main/offline-store";
+import type { OfflineKind, OfflineQuality } from "@/lib/offline/bookkeeping";
+import type { Track } from "@/lib/player/types";
+import type { AppPreference, AppState, ConnectResult, PlaybackCommand, PlaybackState } from "../../shared/ipc";
+
+export type { AppState, ConnectResult, OfflineState, PlaybackCommand, PlaybackState };
+
+export interface OfflineSaveRequest {
+  kind: OfflineKind;
+  id: string | null;
+  name: string;
+  artworkUrl: string | null;
+  tracks: Track[];
+  quality: OfflineQuality;
+  formats: string[];
+  user: OfflineUser;
+}
+
+/** What the preload script exposes as `window.sonaraDesktop` (src/preload/index.ts). */
+export interface DesktopApi {
+  state(): Promise<AppState>;
+  onChanged(handler: (state: AppState) => void): () => void;
+  onNavigate(handler: (route: string) => void): () => void;
+  connect(input: string): Promise<ConnectResult>;
+  useServer(origin: string): Promise<AppState>;
+  removeServer(origin: string): Promise<AppState>;
+  signInWithBrowser(): Promise<{ ok: boolean }>;
+  signOut(): Promise<AppState>;
+  setPlayback(state: PlaybackState): void;
+  onCommand(handler: (command: PlaybackCommand) => void): () => void;
+  openExternal(url: string): void;
+  setPreference(name: AppPreference, value: boolean): Promise<AppState>;
+  checkForUpdates(): void;
+  offline: {
+    state(): Promise<OfflineState>;
+    onChanged(handler: (state: OfflineState) => void): () => void;
+    save(request: OfflineSaveRequest): void;
+    remove(key: string): Promise<void>;
+    clear(): Promise<void>;
+  };
+}
+
+declare global {
+  interface Window {
+    sonaraDesktop?: DesktopApi;
+  }
+}
+
+const unavailable = () => Promise.reject(new Error("Sonara's desktop app isn't available here."));
+
+/** Outside the app (unit tests), a stand-in that answers nothing. */
+const missing: DesktopApi = {
+  state: unavailable,
+  onChanged: () => () => {},
+  onNavigate: () => () => {},
+  connect: unavailable,
+  useServer: unavailable,
+  removeServer: unavailable,
+  signInWithBrowser: unavailable,
+  signOut: unavailable,
+  setPlayback: () => {},
+  onCommand: () => () => {},
+  openExternal: () => {},
+  setPreference: unavailable,
+  checkForUpdates: () => {},
+  offline: { state: unavailable, onChanged: () => () => {}, save: () => {}, remove: unavailable, clear: unavailable },
+};
+
+export function desktop(): DesktopApi {
+  return typeof window !== "undefined" && window.sonaraDesktop ? window.sonaraDesktop : missing;
+}
+
+/** Opens a web page in the person's browser (the player never navigates away). */
+export function openExternal(url: string): void {
+  desktop().openExternal(url);
+}

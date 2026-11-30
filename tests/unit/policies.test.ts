@@ -1,78 +1,60 @@
 import { describe, expect, it } from "vitest";
-import { decideNavigation, decideNewWindow, offServerHost, originOf } from "../../src/main/navigation";
+import { decideNavigation, decideNewWindow, originOf } from "../../src/main/navigation";
 import { allowPermission } from "../../src/main/permissions";
 import { initialBounds } from "../../src/main/window-state";
 
-const SERVER = "https://music.example.com";
-const PICKER = "sonara-app://app/index.html";
+const APP = "sonara-app://app";
 
 describe("decideNavigation", () => {
-  it("allows the server", () => {
-    expect(decideNavigation(`${SERVER}/library`, SERVER, `${SERVER}/`)).toBe("allow");
+  it("keeps the window on the player", () => {
+    expect(decideNavigation("sonara-app://app/#/album/1")).toBe("allow");
   });
 
-  it("lets the server send the window to a sign-in page and back", () => {
-    expect(decideNavigation("https://accounts.spotify.com/authorize?x=1", SERVER, `${SERVER}/settings/integrations`)).toBe("allow");
-    expect(decideNavigation("https://accounts.spotify.com/login", SERVER, "https://accounts.spotify.com/authorize")).toBe("allow");
-    expect(decideNavigation(`${SERVER}/api/v1/integrations/spotify/callback`, SERVER, "https://accounts.spotify.com/login")).toBe("allow");
+  it("sends web and e-mail links to the browser", () => {
+    expect(decideNavigation("https://musicbrainz.org/recording/1")).toBe("external");
+    expect(decideNavigation("mailto:hi@example.com")).toBe("external");
   });
 
-  it("blocks other schemes and anything from the picker", () => {
-    expect(decideNavigation("file:///C:/Windows/win.ini", SERVER, `${SERVER}/`)).toBe("block");
-    expect(decideNavigation("javascript:alert(1)", SERVER, `${SERVER}/`)).toBe("block");
-    expect(decideNavigation(PICKER, SERVER, `${SERVER}/`)).toBe("block");
-    expect(decideNavigation("https://evil.example", SERVER, PICKER)).toBe("block");
-    expect(decideNavigation("https://evil.example", null, `${SERVER}/`)).toBe("block");
-  });
-
-  it("sends e-mail links to the mail app", () => {
-    expect(decideNavigation("mailto:hi@example.com", SERVER, `${SERVER}/`)).toBe("external");
+  it("blocks everything else", () => {
+    expect(decideNavigation("file:///C:/Windows/win.ini")).toBe("block");
+    expect(decideNavigation("javascript:alert(1)")).toBe("block");
+    expect(decideNavigation("sonara-app://other/")).toBe("block");
+    expect(decideNavigation("not a url")).toBe("block");
   });
 });
 
 describe("decideNewWindow", () => {
   it("opens web and mail links in the browser, nothing else", () => {
     expect(decideNewWindow("https://musicbrainz.org/recording/1")).toBe("external");
-    expect(decideNewWindow(`${SERVER}/api/docs`)).toBe("external");
     expect(decideNewWindow("mailto:hi@example.com")).toBe("external");
     expect(decideNewWindow("file:///C:/")).toBe("block");
-    expect(decideNewWindow("sonara-app://app/index.html")).toBe("block");
+    expect(decideNewWindow("sonara-app://app/#/")).toBe("block");
   });
 });
 
-describe("offServerHost / originOf", () => {
-  it("names the site only when it isn't the server", () => {
-    expect(offServerHost(`${SERVER}/home`, SERVER)).toBeNull();
-    expect(offServerHost("https://accounts.spotify.com/login", SERVER)).toBe("accounts.spotify.com");
-    expect(offServerHost(PICKER, SERVER)).toBeNull();
-  });
-
-  it("gives the picker its own origin", () => {
-    expect(originOf(PICKER)).toBe("sonara-app://app");
-    expect(originOf(`${SERVER}/x?y`)).toBe(SERVER);
+describe("originOf", () => {
+  it("gives the player its own origin", () => {
+    expect(originOf("sonara-app://app/index.html")).toBe("sonara-app://app");
+    expect(originOf("https://music.example.com/x?y")).toBe("https://music.example.com");
     expect(originOf("about:blank")).toBeNull();
   });
 });
 
 describe("allowPermission", () => {
-  const main = { requestingOrigin: SERVER, isMainFrame: true };
+  const app = { requestingOrigin: APP, isMainFrame: true };
 
-  it("grants the server what the web UI uses", () => {
-    expect(allowPermission("media", SERVER, { ...main, mediaTypes: ["audio"] })).toBe(true);
-    expect(allowPermission("clipboard-read", SERVER, main)).toBe(true);
-    expect(allowPermission("fullscreen", SERVER, { ...main, isMainFrame: false })).toBe(true);
-    expect(allowPermission("speaker-selection", SERVER, main)).toBe(true);
+  it("grants the player what it uses", () => {
+    expect(allowPermission("fullscreen", APP, app)).toBe(true);
+    expect(allowPermission("clipboard-sanitized-write", APP, app)).toBe(true);
+    expect(allowPermission("speaker-selection", APP, app)).toBe(true);
   });
 
-  it("refuses cameras, other permissions, frames and other sites", () => {
-    expect(allowPermission("media", SERVER, { ...main, mediaTypes: ["audio", "video"] })).toBe(false);
-    expect(allowPermission("media", SERVER, { ...main, mediaTypes: [] })).toBe(false);
-    expect(allowPermission("media", SERVER, { ...main, isMainFrame: false, mediaTypes: ["audio"] })).toBe(false);
-    expect(allowPermission("geolocation", SERVER, main)).toBe(false);
-    expect(allowPermission("notifications", SERVER, main)).toBe(false);
-    expect(allowPermission("fullscreen", SERVER, { requestingOrigin: "https://accounts.spotify.com", isMainFrame: true })).toBe(false);
-    expect(allowPermission("fullscreen", SERVER, { requestingOrigin: null, isMainFrame: false })).toBe(false);
-    expect(allowPermission("fullscreen", null, main)).toBe(false);
+  it("refuses everything else, and anything for embedded players", () => {
+    expect(allowPermission("media", APP, app)).toBe(false);
+    expect(allowPermission("geolocation", APP, app)).toBe(false);
+    expect(allowPermission("notifications", APP, app)).toBe(false);
+    expect(allowPermission("fullscreen", APP, { requestingOrigin: "https://www.youtube-nocookie.com", isMainFrame: false })).toBe(false);
+    expect(allowPermission("fullscreen", APP, { requestingOrigin: null, isMainFrame: true })).toBe(false);
   });
 });
 

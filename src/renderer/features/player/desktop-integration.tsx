@@ -1,0 +1,40 @@
+import { useEffect } from "react";
+import { sendRemoteCommand, useDisplayedTrack, useRemoteState } from "@/components/connect/use-remote";
+import { desktop, type PlaybackCommand } from "@/desktop/api";
+import { desktopPlayback } from "@/lib/desktop/bridge";
+import { artistNames } from "@/lib/player/types";
+import { selectRemoteDevice, useConnectStore } from "@/stores/connect-store";
+import { selectCanNext, selectCanPrevious, selectHasQueue, usePlayerStore } from "@/stores/player-store";
+
+function runCommand(command: PlaybackCommand): void {
+  if (selectRemoteDevice(useConnectStore.getState())) {
+    sendRemoteCommand(command);
+    return;
+  }
+  const player = usePlayerStore.getState();
+  if (command === "toggle") player.togglePlay();
+  else if (command === "next") player.next();
+  else player.previous();
+}
+
+/** Tells the main process what's playing (tray menu, taskbar buttons) and takes their play/pause, next and previous. */
+export function DesktopIntegration() {
+  const { track, remote } = useDisplayedTrack();
+  const remoteState = useRemoteState();
+  const hasQueue = usePlayerStore(selectHasQueue);
+  const playing = usePlayerStore((s) => s.isPlaying);
+  const canPrevious = usePlayerStore(selectCanPrevious);
+  const canNext = usePlayerStore(selectCanNext);
+  const report = JSON.stringify(
+    desktopPlayback({
+      remoteName: remote?.name ?? null,
+      remoteState,
+      local: { hasQueue, playing, canPrevious, canNext },
+      track: track ? { title: track.title, artist: artistNames(track) } : null,
+    }),
+  );
+
+  useEffect(() => desktop().setPlayback(JSON.parse(report)), [report]);
+  useEffect(() => desktop().onCommand(runCommand), []);
+  return null;
+}

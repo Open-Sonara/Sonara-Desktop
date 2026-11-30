@@ -1,8 +1,8 @@
 # Sonara Desktop
 
-Sonara in its own window: connect to your [Sonara](https://github.com/Open-Sonara/Sonara) server and listen with media keys, a tray icon and taskbar controls.
+A music player for your [Sonara](https://github.com/Open-Sonara/Sonara) server. Sign in to your server and listen: Home, Search, Your Library, albums, artists and playlists, the queue, synced lyrics, music videos, Sonara Connect and downloads for offline listening.
 
-The app is a small shell around your server's web UI. Your library, playlists and settings stay on the server, and the UI always matches the server's version, so updating the server updates what you see. The app itself only adds what a browser tab can't do.
+The desktop app is a player, not the Sonara website in a window. Managing the library (imports, downloads from sources, settings, administration) stays in the web app.
 
 **Platforms:** Windows now. macOS and Linux will be built from the same code; they aren't available yet.
 
@@ -14,7 +14,7 @@ The installers aren't code-signed yet, so Windows SmartScreen may say it "protec
 
 Installed copies update themselves: a new version downloads in the background and installs when you quit Sonara (or right away with **Restart to update** in the tray menu).
 
-## Connecting
+## Connecting and signing in
 
 On first start, enter the address you open Sonara at in your browser:
 
@@ -22,33 +22,35 @@ On first start, enter the address you open Sonara at in your browser:
 - An address on your home network (`192.168.1.20:8080`, `nas.local`, `localhost:3000`) tries https first, then http.
 - Type `http://` yourself to use http for any other address. The app marks such servers "Not encrypted".
 
-The app checks that the address is a Sonara server (`GET /api/v1/system/info`) before connecting. It remembers the servers you've used; **Change server…** in the tray menu or the right-click menu takes you back to the list.
+Then sign in with your user name or e-mail and password (and your code, with two-factor sign-in). **Continue with** your identity provider (single sign-on) and **Try the demo** open the server's own sign-in page in a separate window; the app keeps the session once it's done. The app remembers the servers you've used: **Change server** in the account menu or the tray menu.
 
-Servers with a certificate Windows doesn't trust (self-signed) can't be used over https. Use a certificate from a public authority such as Let's Encrypt, or the server's http address on your home network. Over plain http, browsers don't allow offline downloads or the microphone, so those Sonara features aren't available there.
+Servers with a certificate Windows doesn't trust (self-signed) can't be used over https. Use a certificate from a public authority such as Let's Encrypt, or the server's http address on your home network.
 
 ### Setting up computers for someone else
 
 - **Installer option:** `Sonara-Setup-<version>-x64.exe /S /SERVER=https://music.example.com` installs silently and opens that server on first start.
 - **Link:** `sonara://connect?server=https://music.example.com` opens the app with the address filled in. The person confirms it before the app connects.
 
-## What it adds to the web UI
+## What's in it
 
 | | |
 |---|---|
-| Media keys and the Windows media overlay | Works with any Sonara version (through the browser's Media Session support). |
-| Tray icon | Show the window, change server, quit. Closing the window keeps Sonara and the music running in the tray (turn this off in the tray menu). |
-| Taskbar buttons and tray controls | Previous, play/pause and next under the taskbar thumbnail and in the tray menu, with what's playing. Needs a Sonara server whose web UI has the desktop bridge ([docs/BRIDGE.md](docs/BRIDGE.md)). |
-| Connect device | The app registers with Sonara Connect as a desktop app named after your computer, and other devices can start playback on it. Needs the desktop bridge for the name and type. |
-| Open when you sign in | Starts Sonara in the tray when you sign in to Windows (tray menu). |
-| Keyboard | Alt+Left/Right or the mouse's back/forward buttons go back and forward, F5 reloads, Ctrl+= / Ctrl+- / Ctrl+0 zoom, F12 opens the developer tools (for theme and module authors). |
+| Browse | Home with your recently played and the server's recommendations and mixes, Search, Your Library with filters, Liked Songs, album, artist, playlist and mix pages. |
+| Play | The queue (play next, add to queue, radio), shuffle and repeat, crossfade, normalization and the streaming quality from your account. A song's menu also adds it to a playlist or Liked Songs. |
+| Lyrics | Timed lyrics that follow the music, word by word where the lyrics have word timings; select a line to jump there. Also full screen in Now Playing. |
+| Videos | A song's music video, when the server has one: Sonara's own files in the app, YouTube, Vimeo and Dailymotion in their players. |
+| Sonara Connect | Play on your other devices, control them, and let them play here (the app shows up as this computer). |
+| Downloads | Download albums, playlists and Liked Songs. They play from this computer, also without a connection to your server; the player opens offline with your downloads when the server can't be reached. |
+| Windows | Media keys and the Windows media overlay, previous/play/next under the taskbar thumbnail, a tray icon (keep playing when the window is closed), open when you sign in. |
+| Keyboard | Space plays and pauses, Ctrl+K searches, Alt+Left/Right or the mouse's back/forward buttons go back and forward, Ctrl+= / Ctrl+- / Ctrl+0 zoom. |
 
 ## Privacy and security
 
-- The app talks to the servers you add and, for updates, to GitHub. Nothing else.
-- Pages run sandboxed with no access to your computer beyond what a browser allows. Only your server gets the microphone (song recognition), clipboard and full-screen permissions, and only its own pages get the desktop bridge.
-- Signing in with a provider (single sign-on, Spotify, TIDAL) happens in the window so the sign-in reaches this app's session. While the window shows another site, its title bar names that site. Other links open in your browser.
+- The app talks to the servers you add and, for updates, to GitHub. Nothing else, apart from YouTube, Vimeo or Dailymotion when you watch a video from there.
+- The window only ever shows the app's own pages. Your session token stays in the app's main process (encrypted with Windows' data protection): it adds the token to requests to your server, and the pages never see it.
+- Single sign-on and the demo use the server's sign-in page in a separate window with its own, throwaway storage.
 
-Report security problems as described in [SECURITY.md](SECURITY.md).
+Report security problems as described in [SECURITY.md](SECURITY.md). How the pieces fit together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Development
 
@@ -59,9 +61,10 @@ Requirements: Node.js 24 and pnpm (the version in `package.json`'s `packageManag
 | Install | `pnpm install` |
 | Run | `pnpm start` |
 | Lint, types, unit tests | `pnpm lint && pnpm typecheck && pnpm test` |
-| End-to-end tests (Electron) | `pnpm e2e` |
+| End-to-end tests (Electron, against a fake Sonara server) | `pnpm e2e` |
 | Package without an installer | `pnpm build:dir` → `release/win-unpacked/Sonara.exe` |
 | Windows installers | `pnpm dist:win` → `release/` |
+| Copy the modules shared with the web app | `pnpm sync:web` (needs a checkout of Open-Sonara/Sonara next to this one, or `SONARA_WEB_SRC`) |
 | Redraw the icons | `pnpm icons` |
 
 See [AGENTS.md](AGENTS.md) for how the code is laid out.
