@@ -218,6 +218,7 @@ test("notifies a new song while the window is in the background, when that's tur
   const server = await startFakeSonara();
   const { app, window } = await launchApp();
   try {
+    test.skip(!(await app.evaluate(({ Notification }) => Notification.isSupported())), "This system has no desktop notifications.");
     await signIn(window, server.origin);
     await window.goto("sonara-app://app/#/settings");
     await window.getByRole("main").getByRole("switch", { name: "When the song changes" }).click();
