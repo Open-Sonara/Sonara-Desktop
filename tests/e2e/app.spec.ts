@@ -533,6 +533,21 @@ test("selects songs coming up in the queue to play them next or remove them", as
   }
 });
 
+test("a server error on a page names its reference, for the server log", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto("sonara-app://app/#/search?q=boom");
+    await expect(window.getByText("Search results couldn’t be loaded")).toBeVisible();
+    await expect(window.getByText("An unexpected error occurred.")).toBeVisible();
+    await expect(window.getByText("Reference: req-boom-1")).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("double-clicking an entry in Your Library plays it", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();

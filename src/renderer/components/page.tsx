@@ -1,7 +1,7 @@
 import { AlertTriangle, Pause, Pencil, Play, Shuffle, WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { isOfflineError } from "@/lib/auth/auth-provider";
-import { errorMessage } from "@/lib/api/errors";
+import { errorMessage, isApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import { Button, EmptyState, IconButton, Skeleton } from "./ui";
 
@@ -137,11 +137,18 @@ export function PageError({ error, onRetry, what }: { error: unknown; onRetry: (
       />
     );
   }
+  // A server error names its request, so it can be found in the server’s log.
+  const reference = isApiError(error) && error.status >= 500 ? error.requestId : null;
   return (
     <EmptyState
       icon={<AlertTriangle />}
       title={`${what} couldn’t be loaded`}
-      description={errorMessage(error)}
+      description={
+        <>
+          {errorMessage(error)}
+          {reference && <span className="mt-2 block select-text font-mono text-xs text-muted">Reference: {reference}</span>}
+        </>
+      }
       action={<Button onClick={onRetry}>Try again</Button>}
     />
   );

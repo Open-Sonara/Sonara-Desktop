@@ -316,6 +316,8 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     }
     if (path === "/api/v1/search") {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
+      // A query the server fails on, the way an unexpected server error answers.
+      if (q === "boom") return json(res, 500, { error: { code: "internal_error", message: "An unexpected error occurred.", details: null, request_id: "req-boom-1" } });
       return json(res, 200, { query: q, tracks: TRACKS.filter((t) => t.title.toLowerCase().includes(q)), albums: [], artists: [] });
     }
     const playlistPath = /^\/api\/v1\/playlists\/([0-9a-f-]+)(\/entries)?$/.exec(path);
