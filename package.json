@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "node scripts/build.mjs && playwright test",
+    "screenshots": "node scripts/build.mjs && playwright test -c playwright.screenshots.config.ts",
     "icons": "node scripts/icons.mjs",
     "sync:web": "node scripts/sync-web.mjs",
     "build:dir": "node scripts/build.mjs && electron-builder --win --dir --publish never",
