@@ -35,6 +35,11 @@ export function DesktopIntegration() {
   );
 
   useEffect(() => desktop().setPlayback(JSON.parse(report)), [report]);
+  // The window's title (taskbar, Alt+Tab) names what's playing.
+  const title = track && (remote ? remoteState?.playing : playing) ? `${track.title} · ${artistNames(track)}` : "Sonara";
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
   useEffect(() => desktop().onCommand(runCommand), []);
   return null;
 }
