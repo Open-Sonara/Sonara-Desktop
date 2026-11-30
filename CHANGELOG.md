@@ -4,7 +4,9 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
-First version (0.1.0), for Windows (x64 and Arm).
+## [0.1.0] - 2026-11-30
+
+First version, for Windows (x64 and Arm). The installers aren't code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**.
 
 ### Added
 - Connect to a Sonara server by its address. The app checks the address is a Sonara server first, falls back to http for addresses on a home network, remembers the servers you've used, and explains what went wrong when a server can't be reached (with **Try again**).
