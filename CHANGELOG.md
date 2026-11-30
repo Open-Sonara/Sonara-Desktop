@@ -4,6 +4,11 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Added
+- Right-click the mixes and recently played on Home, and the albums, artists and playlists in Search and on artist pages: play, shuffle, play next, add to queue, add to a playlist (or a new one named after it), save a mix as a playlist, save to or remove from Your Library, download, start an artist radio, go to the artist. A mix’s page has the same menu behind its **…** button.
+- Right-click a song on Home for the song menu.
+- Your Library’s menu can also play an entry next, add it to the queue or add its songs to a playlist.
+
 ## [0.3.2] - 2026-11-30
 
 The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.

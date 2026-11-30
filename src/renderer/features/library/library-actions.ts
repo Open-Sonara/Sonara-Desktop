@@ -91,7 +91,7 @@ export async function moveEntry(queryClient: QueryClient, move: LibraryMove): Pr
 
 /** The dialogs Your Library opens: a name for a new or renamed playlist or folder, or confirming a delete. */
 export type LibraryDialog =
-  | { kind: "create-playlist"; folderId?: string | null; trackIds?: string[] }
+  | { kind: "create-playlist"; folderId?: string | null; trackIds?: string[]; name?: string }
   | { kind: "create-folder"; parentId?: string | null }
   | { kind: "rename"; entry: LibraryEntry }
   | { kind: "delete"; entry: LibraryEntry };

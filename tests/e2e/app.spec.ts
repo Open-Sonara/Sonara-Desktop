@@ -383,6 +383,54 @@ test("repeat all and repeat one start a one-song queue over", async () => {
   }
 });
 
+test("right-click on Home: a mix, a recently played album and a song", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    const main = window.getByRole("main");
+    const library = window.getByRole("complementary", { name: "Your Library" });
+
+    // A mix: the menu, then saved as a playlist and played.
+    await main.getByRole("link", { name: "Daily Mix 1" }).click({ button: "right" });
+    for (const item of ["Play", "Shuffle play", "Play next", "Add to queue", "Add to playlist", "Save as playlist"]) {
+      await expect(window.getByRole("menuitem", { name: item, exact: true })).toBeVisible();
+    }
+    await window.getByRole("menuitem", { name: "Save as playlist" }).click();
+    await expect(window.getByText("Saved as “Daily Mix 1”")).toBeVisible();
+    await expect(library.getByRole("link", { name: /Daily Mix 1/ })).toBeVisible();
+    expect(server.playlistTitles("Daily Mix 1")).toEqual(["Night Drive", "Neon Rain"]);
+    await main.getByRole("link", { name: "Daily Mix 1" }).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Play", exact: true }).click();
+    await expect(window.getByRole("contentinfo", { name: "Player" }).getByText("Night Drive")).toBeVisible();
+
+    // A recently played album: its songs go to the queue and into a new playlist named after it.
+    await main.getByRole("link", { name: "City Lights" }).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Add to queue" }).click();
+    await window.getByRole("button", { name: "Queue", exact: true }).click();
+    await expect(window.getByRole("list", { name: "Next up" }).getByRole("listitem")).toHaveText([/Neon Rain/, /Night Drive/, /Neon Rain/]);
+    await main.getByRole("link", { name: "City Lights" }).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Add to playlist" }).hover();
+    await window.getByRole("menuitem", { name: "New playlist…" }).click();
+    const dialog = window.getByRole("dialog");
+    await expect(dialog.getByText("The songs are added to it.")).toBeVisible();
+    await expect(dialog.getByLabel("Name")).toHaveValue("City Lights");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect.poll(() => server.playlistTitles("City Lights")).toEqual(["Night Drive", "Neon Rain"]);
+
+    // A recommended song has the song menu; Your Library's menu queues whole collections too.
+    await main.getByRole("button", { name: "Play Neon Rain" }).click({ button: "right" });
+    await expect(window.getByRole("menuitem", { name: "Go to album" })).toBeVisible();
+    await window.keyboard.press("Escape");
+    await library.getByRole("link").filter({ hasText: "City Lights" }).filter({ hasText: "Album" }).click({ button: "right" });
+    await expect(window.getByRole("menuitem", { name: "Add to queue" })).toBeVisible();
+    await expect(window.getByRole("menuitem", { name: "Add to playlist" })).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("double-clicking an entry in Your Library plays it", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();

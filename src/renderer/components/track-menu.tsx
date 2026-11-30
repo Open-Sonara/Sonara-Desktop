@@ -1,7 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import type { ReactNode } from "react";
+import { toast } from "sonner";
 import { playlistsApi } from "@/lib/api/endpoints";
+import { errorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { ApiTrack } from "@/lib/api/types";
 import { addToPlaylist, addToQueue, playNext, setLiked, startRadio } from "@/features/player/actions";
@@ -21,14 +24,35 @@ export const menuItem =
   "flex h-9 cursor-default select-none items-center gap-2.5 rounded-sm px-2.5 outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-hover";
 export const menuSeparator = "my-1 h-px bg-line";
 
-function PlaylistItems({ kit, trackIds }: { kit: Kit; trackIds: string[] }) {
+/** The songs to add: known already, or loaded when a playlist is chosen (a whole album, playlist or mix). */
+export type TrackIds = string[] | (() => Promise<string[]>);
+
+async function resolveIds(trackIds: TrackIds): Promise<string[] | null> {
+  if (Array.isArray(trackIds)) return trackIds;
+  try {
+    return await trackIds();
+  } catch (error) {
+    toast.error(errorMessage(error, "Couldn’t load the songs."));
+    return null;
+  }
+}
+
+function PlaylistItems({ kit, trackIds, exclude, newName }: { kit: Kit; trackIds: TrackIds; exclude?: string | null; newName?: string }) {
   const playlists = useQuery({ queryKey: queryKeys.playlists, queryFn: playlistsApi.list, staleTime: 60_000 });
   const open = useLibraryDialog((s) => s.open);
   const queryClient = useQueryClient();
-  const editable = (playlists.data?.playlists ?? []).filter((p) => p.access?.can_add ?? p.is_owner);
+  const editable = (playlists.data?.playlists ?? []).filter((p) => (p.access?.can_add ?? p.is_owner) && p.id !== exclude);
+  const add = async (id: string, name: string) => {
+    const ids = await resolveIds(trackIds);
+    if (ids?.length) await addToPlaylist(id, name, ids, queryClient);
+  };
+  const create = async () => {
+    const ids = await resolveIds(trackIds);
+    if (ids) open({ kind: "create-playlist", trackIds: ids, name: newName });
+  };
   return (
     <>
-      <kit.Item className={menuItem} onSelect={() => open({ kind: "create-playlist", trackIds })}>
+      <kit.Item className={menuItem} onSelect={() => void create()}>
         New playlist…
       </kit.Item>
       {(playlists.isPending || editable.length > 0) && <kit.Separator className={menuSeparator} />}
@@ -38,11 +62,31 @@ function PlaylistItems({ kit, trackIds }: { kit: Kit; trackIds: string[] }) {
         </kit.Item>
       )}
       {editable.slice(0, 50).map((p) => (
-        <kit.Item key={p.id} className={menuItem} onSelect={() => void addToPlaylist(p.id, p.name, trackIds, queryClient)}>
+        <kit.Item key={p.id} className={menuItem} onSelect={() => void add(p.id, p.name)}>
           <span className="truncate">{p.name}</span>
         </kit.Item>
       ))}
     </>
+  );
+}
+
+/**
+ * "Add to playlist" with its submenu of playlists you may add to (without `exclude`, the playlist itself); **New
+ * playlist…** suggests `newName`.
+ */
+export function AddToPlaylistSub({ kit, trackIds, exclude, newName }: { kit: Kit; trackIds: TrackIds; exclude?: string | null; newName?: string }) {
+  return (
+    <kit.Sub>
+      <kit.SubTrigger className={menuItem}>
+        Add to playlist
+        <ChevronRight className="ml-auto size-4 text-muted" aria-hidden />
+      </kit.SubTrigger>
+      <kit.Portal>
+        <kit.SubContent className={`${menuContent} max-h-[60vh] overflow-y-auto`} sideOffset={4}>
+          <PlaylistItems kit={kit} trackIds={trackIds} exclude={exclude} newName={newName} />
+        </kit.SubContent>
+      </kit.Portal>
+    </kit.Sub>
   );
 }
 
@@ -62,14 +106,7 @@ export function TrackMenuItems({ kit, track, extra }: { kit: Kit; track: ApiTrac
         Start radio
       </kit.Item>
       <kit.Separator className={menuSeparator} />
-      <kit.Sub>
-        <kit.SubTrigger className={menuItem}>Add to playlist</kit.SubTrigger>
-        <kit.Portal>
-          <kit.SubContent className={`${menuContent} max-h-[60vh] overflow-y-auto`} sideOffset={4}>
-            <PlaylistItems kit={kit} trackIds={[track.id]} />
-          </kit.SubContent>
-        </kit.Portal>
-      </kit.Sub>
+      <AddToPlaylistSub kit={kit} trackIds={[track.id]} />
       <kit.Item className={menuItem} onSelect={() => void setLiked(track.id, !liked)}>
         {liked ? "Remove from Liked Songs" : "Save to Liked Songs"}
       </kit.Item>

@@ -55,6 +55,9 @@ const track = (id: string, n: number) => ({
 
 const TRACKS = TRACK_IDS.map((id, i) => track(id, i + 1));
 
+/** A mix on Home ("Made for you"), with the album's songs. */
+const MIX = { id: "daily-1", kind: "daily", title: "Daily Mix 1", subtitle: "Aurora Lane and more" };
+
 const user = {
   id: USER_ID,
   username: "zoey",
@@ -62,7 +65,7 @@ const user = {
   email: null,
   is_active: true,
   roles: ["user"],
-  permissions: ["library.view", "library.stream"],
+  permissions: ["library.view", "library.stream", "playlists.create"],
   history_enabled: true,
   email_verified: false,
   two_factor_enabled: false,
@@ -259,9 +262,10 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     }
     if (path === "/api/v1/me/library") return json(res, 200, { filter: "all", sort: "custom", items: library });
     if (path === "/api/v1/playlists" && req.method === "POST") {
-      const { name } = JSON.parse(body || "{}") as { name: string };
+      const { name, track_ids = [] } = JSON.parse(body || "{}") as { name: string; track_ids?: string[] };
       const id = newId();
       names.set(id, name);
+      if (track_ids.length) songs.set(id, track_ids.map((trackId) => ({ id: newId(), track: TRACKS.find((t) => t.id === trackId)! })));
       library.push(entry("playlist", id, name, "Playlist · Zoey", ["play", "shuffle", "pin", "rename", "move", "delete", "open"]));
       return json(res, 201, playlistOut(id));
     }
@@ -339,7 +343,24 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
       return res.end();
     }
     if (path === "/api/v1/me/library/recent") return json(res, 200, { items: [entry("album", ALBUM_ID, "City Lights", ARTIST.name)] });
-    if (path === "/api/v1/recommendations/home") return json(res, 200, { cold_start: false, sections: [{ id: "new", title: "New in your library", subtitle: null, mixes: [], tracks: TRACKS }] });
+    if (path === "/api/v1/recommendations/home") {
+      const mixes = [{ id: MIX.id, kind: MIX.kind, title: MIX.title, subtitle: MIX.subtitle, track_count: TRACKS.length, artwork_urls: [] }];
+      return json(res, 200, {
+        cold_start: false,
+        sections: [
+          { id: "made", title: "Made for you", subtitle: null, mixes, tracks: [] },
+          { id: "new", title: "New in your library", subtitle: null, mixes: [], tracks: TRACKS },
+        ],
+      });
+    }
+    if (path === `/api/v1/mixes/${MIX.id}`) return json(res, 200, { ...MIX, tracks: TRACKS });
+    if (path === `/api/v1/mixes/${MIX.id}/save` && req.method === "POST") {
+      const id = newId();
+      names.set(id, MIX.title);
+      songs.set(id, TRACKS.map((t) => ({ id: newId(), track: t })));
+      library.push(entry("playlist", id, MIX.title, "Playlist · Zoey", ["play", "shuffle", "pin", "rename", "move", "delete", "open"]));
+      return json(res, 200, playlistOut(id));
+    }
     if (path === `/api/v1/albums/${ALBUM_ID}`) {
       return json(res, 200, {
         id: ALBUM_ID,

@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import { Fragment, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -7,6 +8,7 @@ import { errorMessage } from "@/lib/api/errors";
 import type { LibraryEntry, User } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/auth-provider";
 import { downloadKey, removeDownload, saveForOffline, useDownloads } from "@/features/offline/use-offline";
+import { CollectionPlaylistSub, CollectionQueueItems, collectionFromEntry } from "./collection-menu";
 import { collectionTracks, entryRoute, playCollection } from "./collections";
 import { addDivider, moveEntry, removeFromLibrary, setPinned, useLibraryDialog } from "./library-actions";
 
@@ -65,6 +67,10 @@ export function EntryMenuItems({ kit, entry, folders, topLevel }: { kit: MenuKit
       </kit.Item>,
     );
   }
+  const collection = route && can("play") ? collectionFromEntry(entry) : null;
+  if (collection) {
+    items.push(<CollectionQueueItems key="queue" kit={kit} collection={collection} />, <CollectionPlaylistSub key="add" kit={kit} collection={collection} />);
+  }
   if (kind && user && features?.offline_downloads !== false) {
     items.push(
       <kit.Item key="download" className={menuItem} onSelect={() => (downloaded && key ? void removeDownload(key, entry.title) : void download(entry, user))}>
@@ -106,7 +112,10 @@ export function EntryMenuItems({ kit, entry, folders, topLevel }: { kit: MenuKit
     const targets = folders.filter((f) => f.id !== entry.id);
     organize.push(
       <kit.Sub key="move">
-        <kit.SubTrigger className={menuItem}>Move to folder</kit.SubTrigger>
+        <kit.SubTrigger className={menuItem}>
+          Move to folder
+          <ChevronRight className="ml-auto size-4 text-muted" aria-hidden />
+        </kit.SubTrigger>
         <kit.Portal>
           <kit.SubContent className={`${menuContent} max-h-[60vh] overflow-y-auto`} sideOffset={4}>
             {entry.folder_id && (

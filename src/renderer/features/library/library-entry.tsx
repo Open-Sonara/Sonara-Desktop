@@ -1,22 +1,15 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, MoreHorizontal, PlusCircle } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/ui";
-import { favoritesApi, workspaceApi } from "@/lib/api/endpoints";
+import { favoritesApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
-import type { LibraryEntry } from "@/lib/api/types";
 import { EntryDropdown } from "./entry-menu";
 import { refreshLibrary } from "./library-actions";
+import { useLibraryEntry } from "./library-cache";
 
-export const LIBRARY_KEY = ["workspace", "library", "sidebar"] as const;
-
-/** Your Library as the sidebar loaded it (shared cache): an entry by key, and the folders. */
-export function useLibraryEntry(key: string): { entry: LibraryEntry | null; folders: LibraryEntry[]; loaded: boolean } {
-  const library = useQuery({ queryKey: LIBRARY_KEY, queryFn: () => workspaceApi.library({ filter: "all", sort: "custom" }), staleTime: 30_000 });
-  const items = library.data?.items ?? [];
-  return { entry: items.find((e) => e.key === key) ?? null, folders: items.filter((e) => e.kind === "folder"), loaded: library.isSuccess };
-}
+export { LIBRARY_KEY, useLibraryEntry } from "./library-cache";
 
 /** Save an album, artist or someone else's playlist to Your Library, or remove it. */
 export function SaveToLibraryButton({ type, id, title }: { type: "album" | "artist" | "playlist"; id: string; title: string }) {

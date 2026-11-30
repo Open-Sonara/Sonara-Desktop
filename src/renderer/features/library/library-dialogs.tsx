@@ -63,8 +63,8 @@ export function LibraryDialogs() {
   switch (dialog.kind) {
     case "create-playlist":
       return (
-        <Frame title="New playlist" description={dialog.trackIds?.length ? "The song is added to it." : undefined}>
-          <NameForm label="Name" initial="New playlist" action="Create" onSubmit={(name) => createPlaylist(queryClient, name, { folderId: dialog.folderId, trackIds: dialog.trackIds })} />
+        <Frame title="New playlist" description={dialog.trackIds?.length ? (dialog.trackIds.length === 1 ? "The song is added to it." : "The songs are added to it.") : undefined}>
+          <NameForm label="Name" initial={dialog.name ?? "New playlist"} action="Create" onSubmit={(name) => createPlaylist(queryClient, name, { folderId: dialog.folderId, trackIds: dialog.trackIds })} />
         </Frame>
       );
     case "create-folder":

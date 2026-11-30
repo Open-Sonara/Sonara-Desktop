@@ -150,7 +150,7 @@ export function SearchPage() {
       {artists.length > 0 && (
         <Shelf title="Artists">
           {artists.slice(0, 12).map((a) => (
-            <MediaCard key={a.id} to={`/artist/${a.id}`} title={a.name} subtitle="Artist" artwork={a.artwork_url} round onPlay={() => void playCollection("artist", a.id, a.name)} />
+            <MediaCard key={a.id} to={`/artist/${a.id}`} title={a.name} subtitle="Artist" artwork={a.artwork_url} round onPlay={() => void playCollection("artist", a.id, a.name)} menu={{ kind: "artist", id: a.id, title: a.name }} />
           ))}
         </Shelf>
       )}
@@ -164,6 +164,7 @@ export function SearchPage() {
               subtitle={album.artist ? <ArtistLinks artists={[album.artist]} /> : undefined}
               artwork={album.artwork_url}
               onPlay={() => void playCollection("album", album.id, album.title)}
+              menu={{ kind: "album", id: album.id, title: album.title, artworkUrl: album.artwork_url, artist: album.artist }}
             />
           ))}
         </Shelf>

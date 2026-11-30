@@ -1,11 +1,24 @@
 import { Play } from "lucide-react";
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
+import { CollectionContextMenu, type MenuCollection } from "@/features/library/collection-menu";
 import { cn } from "@/lib/utils";
 import { Link } from "@/router";
 import { Artwork, CoverGrid } from "./artwork";
 
-/** An album, playlist, mix or artist tile: cover, title, a second line, and a play button that appears on hover. */
-export function MediaCard({
+/**
+ * An album, playlist, mix or artist tile: cover, title, a second line, and a play button that appears on hover. With
+ * `menu`, right-click opens what can be done with it (play, queue, add to a playlist, save, download…).
+ */
+export function MediaCard({ menu, ...card }: Parameters<typeof Card>[0] & { menu?: MenuCollection }) {
+  if (!menu) return <Card {...card} />;
+  return (
+    <CollectionContextMenu collection={menu}>
+      <Card {...card} />
+    </CollectionContextMenu>
+  );
+}
+
+function Card({
   to,
   title,
   subtitle,
@@ -14,6 +27,7 @@ export function MediaCard({
   round = false,
   onPlay,
   playLabel,
+  ...rest
 }: {
   to: string;
   title: string;
@@ -23,9 +37,9 @@ export function MediaCard({
   round?: boolean;
   onPlay?: () => void;
   playLabel?: string;
-}) {
+} & Omit<HTMLAttributes<HTMLDivElement>, "title">) {
   return (
-    <div className="group relative rounded-lg p-3 transition-colors hover:bg-hover">
+    <div {...rest} className="group relative rounded-lg p-3 transition-colors hover:bg-hover">
       <div className="relative">
         {covers && covers.length >= 4 ? (
           <CoverGrid urls={covers} artwork={artwork} className="aspect-square w-full shadow-lg shadow-black/40" />

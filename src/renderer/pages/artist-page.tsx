@@ -67,6 +67,7 @@ export function ArtistPage({ id }: { id: string }) {
               subtitle={[album.year, album.album_type === "single" ? "Single" : album.album_type === "ep" ? "EP" : "Album"].filter(Boolean).join(" · ")}
               artwork={album.artwork_url}
               onPlay={() => void playCollection("album", album.id, album.title)}
+              menu={{ kind: "album", id: album.id, title: album.title, artworkUrl: album.artwork_url }}
             />
           ))}
         </Shelf>
@@ -74,14 +75,22 @@ export function ArtistPage({ id }: { id: string }) {
       {a.appears_on.length > 0 && (
         <Shelf title="Appears on">
           {a.appears_on.map((album) => (
-            <MediaCard key={album.id} to={`/album/${album.id}`} title={album.title} subtitle={album.artist?.name} artwork={album.artwork_url} onPlay={() => void playCollection("album", album.id, album.title)} />
+            <MediaCard
+              key={album.id}
+              to={`/album/${album.id}`}
+              title={album.title}
+              subtitle={album.artist?.name}
+              artwork={album.artwork_url}
+              onPlay={() => void playCollection("album", album.id, album.title)}
+              menu={{ kind: "album", id: album.id, title: album.title, artworkUrl: album.artwork_url, artist: album.artist }}
+            />
           ))}
         </Shelf>
       )}
       {(related.data?.items.length ?? 0) > 0 && (
         <Shelf title="Fans also like">
           {related.data!.items.map((r) => (
-            <MediaCard key={r.id} to={`/artist/${r.id}`} title={r.name} subtitle="Artist" artwork={r.artwork_url} round onPlay={() => void playCollection("artist", r.id, r.name)} />
+            <MediaCard key={r.id} to={`/artist/${r.id}`} title={r.name} subtitle="Artist" artwork={r.artwork_url} round onPlay={() => void playCollection("artist", r.id, r.name)} menu={{ kind: "artist", id: r.id, title: r.name }} />
           ))}
         </Shelf>
       )}
