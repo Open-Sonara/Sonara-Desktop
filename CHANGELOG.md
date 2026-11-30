@@ -4,6 +4,10 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
+The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies of 0.2.0 update to this version by themselves.
+
 ### Added
 - Your Library can be edited: the **+** button creates a playlist, a folder or a divider; right-click an entry (or its page's **…** button) to play, download, pin, rename, move into a folder, add a divider below, remove or delete it. Drag entries to reorder them or drop playlists into folders. Folders open and close.
 - **Save to Your Library** on album, artist and shared playlist pages.
