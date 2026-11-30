@@ -4,6 +4,16 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Added
+- Your Library can be edited: the **+** button creates a playlist, a folder or a divider; right-click an entry (or its page's **…** button) to play, download, pin, rename, move into a folder, add a divider below, remove or delete it. Drag entries to reorder them or drop playlists into folders. Folders open and close.
+- **Save to Your Library** on album, artist and shared playlist pages.
+- **New playlist…** in a song's **Add to playlist** menu creates a playlist with that song.
+
+### Changed
+- The full-screen button switches back: pressing it again (or Esc) returns to the normal view. Full screen also puts the window in full screen.
+- Home and search sit in the middle of the title bar, the same height.
+- Lyrics load when a song starts (and the next song's shortly after), so they're there when you open them.
+
 ## [0.2.0] - 2026-11-30
 
 The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies of 0.1.0 update to this version by themselves.

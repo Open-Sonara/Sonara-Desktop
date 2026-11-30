@@ -5,6 +5,7 @@ import { ActionRow, CollectionHeader, Dot, Page, PageError, PageSkeleton } from 
 import { TrackList } from "@/components/track-list";
 import { menuItem } from "@/components/track-menu";
 import { Button } from "@/components/ui";
+import { EntryMoreButton, SaveToLibraryButton } from "@/features/library/library-entry";
 import { DownloadButton } from "@/features/offline/download-button";
 import { playTracks } from "@/features/player/actions";
 import { playlistsApi } from "@/lib/api/endpoints";
@@ -73,7 +74,9 @@ export function PlaylistPage({ id }: { id: string }) {
         onPlay={() => (current ? toggle() : playTracks(tracks, 0, context))}
         onShuffle={() => playTracks(tracks, 0, context, { shuffle: true })}
       >
+        {!p.is_owner && <SaveToLibraryButton type="playlist" id={id} title={p.name} />}
         <DownloadButton kind="playlist" id={id} name={p.name} artworkUrl={p.artwork_url ?? p.cover_urls[0] ?? null} />
+        <EntryMoreButton libraryKey={`playlist:${id}`} title={p.name} />
       </ActionRow>
       {tracks.length === 0 ? (
         <p className="px-4 py-6 text-sm text-muted">This playlist is empty. Add songs with “Add to playlist” in a song’s menu.</p>

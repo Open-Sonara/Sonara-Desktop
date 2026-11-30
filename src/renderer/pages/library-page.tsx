@@ -4,6 +4,7 @@ import { MediaCard } from "@/components/media-card";
 import { Page, PageError } from "@/components/page";
 import { PageTitle, Skeleton } from "@/components/ui";
 import { entryRoute, playCollection } from "@/features/library/collections";
+import { EntryContextMenu } from "@/features/library/entry-menu";
 import { workspaceApi } from "@/lib/api/endpoints";
 import type { LibraryFilter } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -20,6 +21,7 @@ export function LibraryPage() {
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const library = useQuery({ queryKey: ["workspace", "library", "page", filter], queryFn: () => workspaceApi.library({ filter, sort: "recent_played" }), staleTime: 30_000 });
   const entries = (library.data?.items ?? []).filter((e) => entryRoute(e) && !e.hidden);
+  const folders = (library.data?.items ?? []).filter((e) => e.kind === "folder");
   return (
     <Page label="Your Library">
       <PageTitle className="px-1 pt-4">Your Library</PageTitle>
@@ -47,16 +49,19 @@ export function LibraryPage() {
       ) : (
         <div className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))]">
           {entries.map((e) => (
-            <MediaCard
-              key={e.key}
-              to={entryRoute(e)!}
-              title={e.title}
-              subtitle={e.kind === "artist" ? "Artist" : (e.subtitle ?? e.creator ?? undefined)}
-              artwork={e.artwork_url}
-              covers={e.cover_urls}
-              round={e.kind === "artist"}
-              onPlay={() => void playCollection(e.kind, e.id, e.title)}
-            />
+            <EntryContextMenu key={e.key} entry={e} folders={folders} topLevel={!e.folder_id}>
+              <div>
+                <MediaCard
+                  to={entryRoute(e)!}
+                  title={e.title}
+                  subtitle={e.subtitle ?? e.creator ?? (e.kind === "artist" ? "Artist" : undefined)}
+                  artwork={e.artwork_url}
+                  covers={e.cover_urls}
+                  round={e.kind === "artist"}
+                  onPlay={() => void playCollection(e.kind, e.id, e.title)}
+                />
+              </div>
+            </EntryContextMenu>
           ))}
         </div>
       )}

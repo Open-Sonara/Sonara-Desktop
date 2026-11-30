@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Artwork } from "@/components/artwork";
 import { ActionRow, CollectionHeader, Dot, Page, PageError, PageSkeleton } from "@/components/page";
 import { TrackList } from "@/components/track-list";
+import { EntryMoreButton, SaveToLibraryButton } from "@/features/library/library-entry";
 import { DownloadButton } from "@/features/offline/download-button";
 import { playTracks } from "@/features/player/actions";
 import { albumsApi } from "@/lib/api/endpoints";
@@ -51,7 +52,9 @@ export function AlbumPage({ id }: { id: string }) {
         onPlay={() => (current ? toggle() : playTracks(a.tracks, 0, context))}
         onShuffle={() => playTracks(a.tracks, 0, context, { shuffle: true })}
       >
+        <SaveToLibraryButton type="album" id={id} title={a.title} />
         <DownloadButton kind="album" id={id} name={a.title} artworkUrl={a.artwork_url} />
+        <EntryMoreButton libraryKey={`album:${id}`} title={a.title} />
       </ActionRow>
       <TrackList label={`Songs on ${a.title}`} tracks={a.tracks} showAlbum={false} showArtwork={false} numbering="track" onPlay={(i) => playTracks(a.tracks, i, context)} />
       {(a.release_date || a.label) && (

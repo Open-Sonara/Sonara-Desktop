@@ -82,6 +82,61 @@ test("downloads an album and plays it with the server gone", async () => {
   }
 });
 
+test("creates, renames and deletes a playlist, and adds a divider, from Your Library", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    const library = window.getByRole("complementary", { name: "Your Library" });
+
+    await library.getByRole("button", { name: "Create" }).click();
+    await window.getByRole("menuitem", { name: "Playlist" }).click();
+    await window.getByRole("dialog").getByLabel("Name").fill("Road trip");
+    await window.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+    await expect(window.getByRole("heading", { name: "Road trip", level: 1 })).toBeVisible();
+    await expect(library.getByRole("link", { name: /Road trip/ })).toBeVisible();
+
+    await library.getByRole("button", { name: "Create" }).click();
+    await window.getByRole("menuitem", { name: "Divider" }).click();
+    await expect(library.getByRole("listitem", { name: "Divider" })).toHaveCount(1);
+
+    await library.getByRole("link", { name: /Road trip/ }).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Rename" }).click();
+    await window.getByRole("dialog").getByLabel("Name").fill("Road trip 2026");
+    await window.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+    await expect(library.getByRole("link", { name: /Road trip 2026/ })).toBeVisible();
+
+    await library.getByRole("link", { name: /Road trip 2026/ }).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Delete" }).click();
+    await window.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+    await expect(library.getByRole("link", { name: /Road trip/ })).toHaveCount(0);
+
+    await library.getByRole("listitem", { name: "Divider" }).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Remove divider" }).click();
+    await expect(library.getByRole("listitem", { name: "Divider" })).toHaveCount(0);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("the full-screen button opens Now Playing and closes it again", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto("sonara-app://app/#/album/22222222-2222-4222-8222-222222222222");
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await window.getByRole("button", { name: "Now Playing, full screen" }).click();
+    await expect(window.getByRole("dialog", { name: "Now Playing" })).toBeVisible();
+    await window.getByRole("dialog", { name: "Now Playing" }).getByRole("button", { name: "Exit full screen" }).click();
+    await expect(window.getByRole("dialog", { name: "Now Playing" })).toBeHidden();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("signing out forgets the session", async () => {
   const server = await startFakeSonara();
   const { app, window, userData } = await launchApp();

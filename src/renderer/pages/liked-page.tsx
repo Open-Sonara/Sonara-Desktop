@@ -3,6 +3,7 @@ import { Heart } from "lucide-react";
 import { ActionRow, CollectionHeader, Dot, Page, PageError, PageSkeleton } from "@/components/page";
 import { TrackList } from "@/components/track-list";
 import { Button } from "@/components/ui";
+import { EntryMoreButton } from "@/features/library/library-entry";
 import { DownloadButton } from "@/features/offline/download-button";
 import { playTracks } from "@/features/player/actions";
 import { favoritesApi } from "@/lib/api/endpoints";
@@ -54,6 +55,7 @@ export function LikedPage() {
         onShuffle={() => playTracks(tracks, 0, context, { shuffle: true })}
       >
         <DownloadButton kind="liked" id={null} name="Liked Songs" artworkUrl={null} />
+        <EntryMoreButton libraryKey="liked" title="Liked Songs" />
       </ActionRow>
       {tracks.length === 0 ? (
         <p className="px-4 py-6 text-sm text-muted">Songs you like show up here. Use the heart next to a song.</p>

@@ -5,6 +5,7 @@ import { playlistsApi } from "@/lib/api/endpoints";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { ApiTrack } from "@/lib/api/types";
 import { addToPlaylist, addToQueue, playNext, setLiked, startRadio } from "@/features/player/actions";
+import { useLibraryDialog } from "@/features/library/library-actions";
 import { openTrackVideo } from "@/features/video/open-video";
 import { navigate } from "@/router";
 import { useTrackLiked } from "@/stores/likes-store";
@@ -21,12 +22,20 @@ export const menuSeparator = "my-1 h-px bg-line";
 
 function PlaylistItems({ kit, trackIds }: { kit: Kit; trackIds: string[] }) {
   const playlists = useQuery({ queryKey: queryKeys.playlists, queryFn: playlistsApi.list, staleTime: 60_000 });
+  const open = useLibraryDialog((s) => s.open);
   const editable = (playlists.data?.playlists ?? []).filter((p) => p.access?.can_add ?? p.is_owner);
-  if (playlists.isPending) return <kit.Item className={menuItem} disabled>Loading playlists…</kit.Item>;
-  if (editable.length === 0) return <kit.Item className={menuItem} disabled>No playlists you can add to</kit.Item>;
   return (
     <>
-      {editable.slice(0, 40).map((p) => (
+      <kit.Item className={menuItem} onSelect={() => open({ kind: "create-playlist", trackIds })}>
+        New playlist…
+      </kit.Item>
+      {(playlists.isPending || editable.length > 0) && <kit.Separator className={menuSeparator} />}
+      {playlists.isPending && (
+        <kit.Item className={menuItem} disabled>
+          Loading playlists…
+        </kit.Item>
+      )}
+      {editable.slice(0, 50).map((p) => (
         <kit.Item key={p.id} className={menuItem} onSelect={() => void addToPlaylist(p.id, p.name, trackIds)}>
           <span className="truncate">{p.name}</span>
         </kit.Item>

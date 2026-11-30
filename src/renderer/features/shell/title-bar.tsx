@@ -58,7 +58,7 @@ function SearchBox() {
   return (
     <form
       role="search"
-      className="app-no-drag relative w-full max-w-[460px]"
+      className="app-no-drag relative min-w-0 flex-1"
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
         go(value);
@@ -76,7 +76,7 @@ function SearchBox() {
         onFocus={() => !onSearch && go(value)}
         placeholder="What do you want to play?"
         aria-label="Search"
-        className="h-10 w-full rounded-full border border-transparent bg-raised pl-11 pr-4 text-sm text-fg placeholder:text-muted hover:border-line hover:bg-hover focus:border-white/40 focus:bg-hover focus:outline-none"
+        className="h-10 w-full rounded-full border border-transparent bg-raised pl-11 pr-4 text-sm text-fg placeholder:text-muted hover:bg-hover focus:border-white/40 focus:bg-hover focus:outline-none [&::-webkit-search-cancel-button]:hidden"
       />
     </form>
   );
@@ -133,32 +133,37 @@ export function TitleBar() {
   const { offline } = useAuth();
   const state = useLoadedAppState();
   return (
-    <header className="app-drag flex h-12 shrink-0 items-center gap-2 pl-3" style={{ paddingRight: Math.max(inset, 12) + 8, paddingLeft: state.platform === "darwin" ? 84 : undefined }}>
-      <div className="app-no-drag flex items-center gap-1">
-        <IconButton label="Back" size="sm" onClick={back} tooltip="Back (Alt+←)" className="bg-panel">
+    <header
+      className="app-drag grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,540px)_minmax(0,1fr)] items-center gap-3 pl-3"
+      style={{ paddingRight: Math.max(inset, 12) + 8, paddingLeft: state.platform === "darwin" ? 84 : undefined }}
+    >
+      <div className="flex items-center gap-1">
+        <IconButton label="Back" size="sm" onClick={back} tooltip="Back (Alt+←)" className="app-no-drag bg-raised">
           <ChevronLeft className="size-5" aria-hidden />
         </IconButton>
-        <IconButton label="Forward" size="sm" onClick={forward} tooltip="Forward (Alt+→)" className="bg-panel">
+        <IconButton label="Forward" size="sm" onClick={forward} tooltip="Forward (Alt+→)" className="app-no-drag bg-raised">
           <ChevronRight className="size-5" aria-hidden />
         </IconButton>
       </div>
-      <div className="flex flex-1 items-center justify-center gap-2">
+      {/* Home and search sit in the middle of the window, the same height and colour. */}
+      <div className="flex min-w-0 items-center gap-2">
         <IconButton
           label="Home"
-          size="lg"
           onClick={() => navigate("/")}
-          className={cn("app-no-drag bg-raised hover:scale-105", pathname === "/" && "text-fg")}
+          className={cn("app-no-drag size-10 bg-raised hover:bg-hover", pathname === "/" && "text-fg")}
         >
           <Home className="size-5" fill={pathname === "/" ? "currentColor" : "none"} aria-hidden />
         </IconButton>
         <SearchBox />
       </div>
-      {offline && (
-        <span className="app-no-drag flex items-center gap-1.5 rounded-full bg-raised px-3 py-1.5 text-xs font-medium text-muted" role="status">
-          <WifiOff className="size-3.5" aria-hidden /> Offline
-        </span>
-      )}
-      <AccountMenu />
+      <div className="flex items-center justify-end gap-2">
+        {offline && (
+          <span className="app-no-drag flex items-center gap-1.5 rounded-full bg-raised px-3 py-1.5 text-xs font-medium text-muted" role="status">
+            <WifiOff className="size-3.5" aria-hidden /> Offline
+          </span>
+        )}
+        <AccountMenu />
+      </div>
     </header>
   );
 }

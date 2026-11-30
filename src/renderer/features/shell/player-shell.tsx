@@ -4,6 +4,8 @@ import { QueueFreshness } from "@/components/player/queue-freshness";
 import { QueueSync } from "@/components/player/queue-sync";
 import { LyricsPrefsSync } from "@/components/player/use-lyrics-prefs";
 import { usePlayerShortcuts } from "@/components/player/use-player-shortcuts";
+import { LibraryDialogs } from "@/features/library/library-dialogs";
+import { LyricsPrefetch } from "@/features/lyrics/lyrics-view";
 import { useDownloadsSync } from "@/features/offline/use-offline";
 import { DesktopIntegration } from "@/features/player/desktop-integration";
 import { NowPlayingView } from "@/features/player/now-playing-view";
@@ -41,6 +43,8 @@ export function PlayerShell() {
       <QueueFreshness />
       <LyricsPrefsSync />
       <DesktopIntegration />
+      <LyricsPrefetch />
+      <LibraryDialogs />
     </div>
   );
 }

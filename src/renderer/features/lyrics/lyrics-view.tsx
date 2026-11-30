@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sendRemoteCommand, useDisplayedTrack, useRemotePosition, useRemoteState } from "@/components/connect/use-remote";
 import { useLyricsClock, LyricLineText } from "@/components/player/lyric-line-text";
@@ -10,6 +10,20 @@ import { cn } from "@/lib/utils";
 import { usePlayerStore } from "@/stores/player-store";
 
 export const lyricsKey = (trackId: string) => ["lyrics", trackId] as const;
+
+/** A song's lyrics; when the server never looked them up, it's asked to now (in the same query). */
+export function lyricsQuery(trackId: string) {
+  return {
+    queryKey: lyricsKey(trackId),
+    queryFn: async () => {
+      const lyrics = await tracksApi.lyrics(trackId);
+      if (lyrics.status === "unknown" && lyrics.lookup === "available") return tracksApi.fetchLyrics(trackId);
+      return lyrics;
+    },
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
+  };
+}
 
 /** The playing position in seconds: this computer's player, or the device it controls. */
 function usePosition(remote: boolean): { seconds: number; playing: boolean } {
@@ -27,26 +41,9 @@ function usePosition(remote: boolean): { seconds: number; playing: boolean } {
 export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
   const { track, remote } = useDisplayedTrack();
   const trackId = track?.id ?? null;
-  const queryClient = useQueryClient();
   const { prefs } = useLyricsPrefs();
-  const lyrics = useQuery({ queryKey: lyricsKey(trackId ?? ""), queryFn: () => tracksApi.lyrics(trackId!), enabled: Boolean(trackId), staleTime: 5 * 60_000 });
-  const lookup = useMutation({
-    mutationFn: (id: string) => tracksApi.fetchLyrics(id),
-    onSuccess: (data, id) => queryClient.setQueryData(lyricsKey(id), data),
-  });
-  const asked = useRef<string | null>(null);
-
-  // Never looked up yet: ask the server to find them once.
-  useEffect(() => {
-    const data = lyrics.data;
-    if (!trackId || !data || asked.current === trackId) return;
-    if (data.status === "unknown" && data.lookup === "available") {
-      asked.current = trackId;
-      lookup.mutate(trackId);
-    }
-  }, [trackId, lyrics.data, lookup]);
-
-  const view = lyricsView(lyrics.data, lookup.isPending);
+  const lyrics = useQuery({ ...lyricsQuery(trackId ?? ""), enabled: Boolean(trackId) });
+  const view = lyricsView(lyrics.data, false);
   const { seconds, playing } = usePosition(Boolean(remote));
   const offset = lyrics.data?.offset_ms ?? 0;
   const lines = useMemo(() => lyrics.data?.lines ?? [], [lyrics.data]);
@@ -119,4 +116,24 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
       {source && <p className="mt-10 text-xs text-muted">Lyrics: {source}</p>}
     </div>
   );
+}
+
+/**
+ * Loads the playing song's lyrics as soon as it starts (including the server's lookup, the slow part), and the next
+ * song's, so the lyrics are there when the panel opens. Mounted once in the player.
+ */
+export function LyricsPrefetch() {
+  const queryClient = useQueryClient();
+  const { track } = useDisplayedTrack();
+  const nextId = usePlayerStore((s) => s.queue[s.index + 1]?.track.id ?? null);
+  const currentId = track?.id ?? null;
+  useEffect(() => {
+    if (currentId) void queryClient.prefetchQuery(lyricsQuery(currentId));
+  }, [currentId, queryClient]);
+  useEffect(() => {
+    if (!nextId) return;
+    const timer = window.setTimeout(() => void queryClient.prefetchQuery(lyricsQuery(nextId)), 5000);
+    return () => window.clearTimeout(timer);
+  }, [nextId, queryClient]);
+  return null;
 }

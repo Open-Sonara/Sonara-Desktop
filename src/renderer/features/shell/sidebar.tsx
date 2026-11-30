@@ -1,13 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
-import { Download, Heart, Library, Pin, Play } from "lucide-react";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, Download, Folder, FolderOpen, Heart, Library, ListMusic, Minus, Pin, Play, Plus } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
+import { useMemo, useState, type DragEvent } from "react";
 import { Artwork, CoverGrid } from "@/components/artwork";
-import { Skeleton } from "@/components/ui";
-import { workspaceApi } from "@/lib/api/endpoints";
-import type { LibraryEntry } from "@/lib/api/types";
-import { cn } from "@/lib/utils";
+import { menuContent, menuItem } from "@/components/track-menu";
+import { IconButton, Skeleton } from "@/components/ui";
 import { entryRoute, playCollection } from "@/features/library/collections";
+import { EntryContextMenu } from "@/features/library/entry-menu";
+import { addDivider, moveEntry, useLibraryDialog } from "@/features/library/library-actions";
+import { LIBRARY_KEY } from "@/features/library/library-entry";
 import { useOffline } from "@/features/offline/use-offline";
+import { workspaceApi } from "@/lib/api/endpoints";
+import type { LibraryEntry, LibraryMove } from "@/lib/api/types";
+import { cn } from "@/lib/utils";
+import { safeStorage } from "@/lib/utils/safe-storage";
 import { Link, splitPath, useLocation } from "@/router";
 
 type Filter = "all" | "playlist" | "album" | "artist";
@@ -18,84 +24,262 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "artist", label: "Artists" },
 ];
 
+const OPEN_FOLDERS_KEY = "sonara.desktop.open-folders";
+
 function kindLabel(entry: LibraryEntry): string {
   switch (entry.kind) {
     case "liked":
-      return "Playlist";
+      return entry.track_count != null ? `Playlist · ${entry.track_count} songs` : "Playlist";
     case "playlist":
     case "smart_playlist":
-      return entry.creator ? `Playlist · ${entry.creator}` : "Playlist";
+      return entry.subtitle ?? (entry.creator ? `Playlist · ${entry.creator}` : "Playlist");
     case "album":
-      return entry.subtitle ? `Album · ${entry.subtitle}` : "Album";
+      return entry.subtitle ?? "Album";
     case "artist":
-      return "Artist";
+      return entry.subtitle ?? "Artist";
+    case "folder":
+      return "Folder";
     default:
       return entry.subtitle ?? "";
   }
 }
 
-function EntryRow({ entry, active }: { entry: LibraryEntry; active: boolean }) {
-  const route = entryRoute(entry)!;
-  const round = entry.kind === "artist";
-  return (
-    <li className="group relative">
-      <Link
-        to={route}
-        aria-current={active ? "page" : undefined}
-        className={cn("flex items-center gap-3 rounded-md p-2 hover:bg-hover", active && "bg-active hover:bg-active")}
-      >
-        <div className="relative">
-          {entry.kind === "liked" ? (
-            <div className="grid size-12 place-items-center rounded-md bg-gradient-to-br from-brand to-[#8f2e0e] text-white">
-              <Heart className="size-5" fill="currentColor" aria-hidden />
-            </div>
-          ) : entry.cover_urls.length >= 4 ? (
-            <CoverGrid urls={entry.cover_urls} fallback={entry.artwork_url} className="size-12" />
-          ) : (
-            <Artwork src={entry.artwork_url ?? entry.cover_urls[0]} size={128} round={round} kind={round ? "person" : "music"} className="size-12" />
-          )}
-        </div>
-        <div className="grid min-w-0">
-          <span className={cn("truncate text-[15px]", active ? "text-brand" : "text-fg")}>{entry.title}</span>
-          <span className="flex items-center gap-1.5 truncate text-[13px] text-muted">
-            {entry.pinned && <Pin className="size-3 shrink-0 rotate-45 text-brand" fill="currentColor" aria-label="Pinned" />}
-            <span className="truncate">{kindLabel(entry)}</span>
-          </span>
-        </div>
-      </Link>
-      <button
-        type="button"
-        aria-label={`Play ${entry.title}`}
-        onClick={() => void playCollection(entry.kind, entry.id, entry.title)}
-        className="absolute left-2 top-2 grid size-12 place-items-center rounded-md bg-black/50 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-      >
-        <Play className="size-5" fill="currentColor" aria-hidden />
-      </button>
-    </li>
-  );
+function readOpenFolders(): Set<string> {
+  try {
+    return new Set(JSON.parse(safeStorage.getItem(OPEN_FOLDERS_KEY) ?? "[]") as string[]);
+  } catch {
+    return new Set();
+  }
 }
 
-/** Your Library: liked songs, playlists, saved albums and artists, as on the server (pins and order included). */
+type DropPlace = "before" | "after" | "into";
+
+interface DragState {
+  dragging: LibraryEntry | null;
+  over: { key: string; place: DropPlace } | null;
+}
+
+function EntryCover({ entry }: { entry: LibraryEntry }) {
+  if (entry.kind === "liked") {
+    return (
+      <div className="grid size-12 shrink-0 place-items-center rounded-md bg-gradient-to-br from-brand to-[#8f2e0e] text-white">
+        <Heart className="size-5" fill="currentColor" aria-hidden />
+      </div>
+    );
+  }
+  if (entry.kind === "folder") {
+    return (
+      <div className="grid size-12 shrink-0 place-items-center rounded-md bg-raised text-muted">
+        <Folder className="size-5" aria-hidden />
+      </div>
+    );
+  }
+  if (entry.cover_urls.length >= 4) return <CoverGrid urls={entry.cover_urls} fallback={entry.artwork_url} className="size-12" />;
+  const round = entry.kind === "artist";
+  return <Artwork src={entry.artwork_url ?? entry.cover_urls[0]} size={128} round={round} kind={round ? "person" : "music"} className="size-12" />;
+}
+
+/** Your Library: liked songs, playlists and folders, saved albums and artists, dividers — as on the server, editable. */
 export function Sidebar() {
+  const queryClient = useQueryClient();
+  const openDialog = useLibraryDialog((s) => s.open);
   const [filter, setFilter] = useState<Filter>("all");
+  const [openFolders, setOpenFolders] = useState(readOpenFolders);
+  const [drag, setDrag] = useState<DragState>({ dragging: null, over: null });
   const { pathname } = splitPath(useLocation());
   const { offline } = useOffline();
   const library = useQuery({
-    queryKey: ["workspace", "library", "sidebar"],
+    queryKey: LIBRARY_KEY,
     queryFn: () => workspaceApi.library({ filter: "all", sort: "custom" }),
     staleTime: 30_000,
     enabled: !offline,
   });
-  const entries = (library.data?.items ?? []).filter((e) => entryRoute(e) && !e.hidden);
-  const shown = filter === "all" ? entries : entries.filter((e) => (filter === "playlist" ? e.kind === "playlist" || e.kind === "smart_playlist" || e.kind === "liked" : e.kind === filter));
+
+  const entries = useMemo(() => (library.data?.items ?? []).filter((e) => !e.hidden && (entryRoute(e) || e.kind === "folder" || e.kind === "divider")), [library.data]);
+  const folders = useMemo(() => entries.filter((e) => e.kind === "folder"), [entries]);
+  const children = useMemo(() => {
+    const map = new Map<string, LibraryEntry[]>();
+    for (const e of entries) if (e.folder_id) map.set(e.folder_id, [...(map.get(e.folder_id) ?? []), e]);
+    return map;
+  }, [entries]);
+  const filtering = filter !== "all";
+  const matches = (e: LibraryEntry) => (filter === "playlist" ? e.kind === "playlist" || e.kind === "smart_playlist" || e.kind === "liked" : e.kind === filter);
+
+  const toggleFolder = (id: string) => {
+    const next = new Set(openFolders);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setOpenFolders(next);
+    safeStorage.setItem(OPEN_FOLDERS_KEY, JSON.stringify([...next]));
+  };
+
+  // Drag and drop: above or below another entry, or into a folder (your own playlists and folders).
+  const placeFor = (event: DragEvent, target: LibraryEntry): DropPlace => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const y = (event.clientY - rect.top) / rect.height;
+    const dragged = drag.dragging;
+    const canGoInto = target.kind === "folder" && dragged && dragged.key !== target.key && dragged.actions.includes("move") && dragged.kind !== "divider";
+    if (canGoInto && y > 0.25 && y < 0.75) return "into";
+    return y < 0.5 ? "before" : "after";
+  };
+  const drop = (target: LibraryEntry, place: DropPlace) => {
+    const dragged = drag.dragging;
+    setDrag({ dragging: null, over: null });
+    if (!dragged || dragged.key === target.key) return;
+    let move: LibraryMove;
+    if (place === "into") move = { key: dragged.key, folder_id: target.id };
+    else {
+      move = { key: dragged.key, [place]: target.key };
+      // Into or out of a folder, and into or out of the pins, follow the entry it's dropped next to.
+      if ((dragged.folder_id ?? null) !== (target.folder_id ?? null) && dragged.actions.includes("move") && dragged.kind !== "divider") move.folder_id = target.folder_id ?? null;
+      if (dragged.pinned !== target.pinned && dragged.kind !== "divider") move.pinned = target.pinned;
+    }
+    void moveEntry(queryClient, move);
+  };
+
+  const renderEntry = (entry: LibraryEntry, depth: number) => {
+    const over = drag.over?.key === entry.key ? drag.over.place : null;
+    const dnd = {
+      draggable: !filtering,
+      onDragStart: (event: DragEvent) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", entry.title);
+        setDrag({ dragging: entry, over: null });
+      },
+      onDragEnd: () => setDrag({ dragging: null, over: null }),
+      onDragOver: (event: DragEvent) => {
+        if (!drag.dragging || drag.dragging.key === entry.key) return;
+        event.preventDefault();
+        const place = placeFor(event, entry);
+        if (drag.over?.key !== entry.key || drag.over.place !== place) setDrag((d) => ({ ...d, over: { key: entry.key, place } }));
+      },
+      onDrop: (event: DragEvent) => {
+        event.preventDefault();
+        drop(entry, placeFor(event, entry));
+      },
+    };
+    const indicator = over && over !== "into" && (
+      <span aria-hidden className={cn("pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-brand", over === "before" ? "-top-px" : "-bottom-px")} />
+    );
+
+    if (entry.kind === "divider") {
+      return (
+        <EntryContextMenu key={entry.key} entry={entry} folders={folders} topLevel>
+          <li {...dnd} className="relative px-2 py-2" aria-label="Divider">
+            <div className="h-px bg-line" />
+            {indicator}
+          </li>
+        </EntryContextMenu>
+      );
+    }
+
+    if (entry.kind === "folder") {
+      const open = openFolders.has(entry.id!);
+      const inside = children.get(entry.id!) ?? [];
+      return (
+        <li key={entry.key} className="relative">
+          <EntryContextMenu entry={entry} folders={folders} topLevel={depth === 0}>
+            <button
+              type="button"
+              {...dnd}
+              aria-expanded={open}
+              onClick={() => toggleFolder(entry.id!)}
+              className={cn("relative flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-hover", over === "into" && "bg-active ring-1 ring-brand")}
+              style={{ paddingLeft: 8 + depth * 16 }}
+            >
+              <div className="grid size-12 shrink-0 place-items-center rounded-md bg-raised text-muted">{open ? <FolderOpen className="size-5" aria-hidden /> : <Folder className="size-5" aria-hidden />}</div>
+              <span className="grid min-w-0 flex-1">
+                <span className="truncate text-[15px] text-fg">{entry.title}</span>
+                <span className="truncate text-[13px] text-muted">
+                  Folder · {inside.length} {inside.length === 1 ? "item" : "items"}
+                </span>
+              </span>
+              <ChevronRight className={cn("size-4 shrink-0 text-muted transition-transform", open && "rotate-90")} aria-hidden />
+              {indicator}
+            </button>
+          </EntryContextMenu>
+          {open && (
+            <ul>
+              {inside.length === 0 ? (
+                <li className="py-2 text-[13px] text-muted" style={{ paddingLeft: 24 + (depth + 1) * 16 }}>
+                  Empty. Drag playlists here.
+                </li>
+              ) : (
+                inside.map((child) => renderEntry(child, depth + 1))
+              )}
+            </ul>
+          )}
+        </li>
+      );
+    }
+
+    const route = entryRoute(entry)!;
+    const active = pathname === route;
+    return (
+      <EntryContextMenu key={entry.key} entry={entry} folders={folders} topLevel={depth === 0}>
+        <li {...dnd} className="group relative">
+          <Link
+            to={route}
+            draggable={false}
+            aria-current={active ? "page" : undefined}
+            className={cn("flex items-center gap-3 rounded-md p-2 hover:bg-hover", active && "bg-active hover:bg-active")}
+            style={{ paddingLeft: 8 + depth * 16 }}
+          >
+            <EntryCover entry={entry} />
+            <div className="grid min-w-0">
+              <span className={cn("truncate text-[15px]", active ? "text-brand" : "text-fg")}>{entry.title}</span>
+              <span className="flex items-center gap-1.5 truncate text-[13px] text-muted">
+                {entry.pinned && <Pin className="size-3 shrink-0 rotate-45 text-brand" fill="currentColor" aria-label="Pinned" />}
+                <span className="truncate">{kindLabel(entry)}</span>
+              </span>
+            </div>
+          </Link>
+          {entry.actions.includes("play") && (
+            <button
+              type="button"
+              aria-label={`Play ${entry.title}`}
+              onClick={() => void playCollection(entry.kind, entry.id, entry.title)}
+              className="absolute top-2 grid size-12 place-items-center rounded-md bg-black/50 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              style={{ left: 8 + depth * 16 }}
+            >
+              <Play className="size-5" fill="currentColor" aria-hidden />
+            </button>
+          )}
+          {indicator}
+        </li>
+      </EntryContextMenu>
+    );
+  };
+
+  const top = filtering ? entries.filter((e) => e.kind !== "divider" && e.kind !== "folder" && matches(e)) : entries.filter((e) => !e.folder_id);
 
   return (
     <aside className="flex min-h-0 flex-1 flex-col rounded-panel bg-panel" aria-label="Your Library">
-      <div className="flex items-center justify-between px-4 pb-2 pt-3">
+      <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3">
         <Link to="/library" className="flex items-center gap-2.5 font-semibold text-muted hover:text-fg">
           <Library className="size-6" aria-hidden />
           Your Library
         </Link>
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger asChild>
+            <IconButton label="Create" tooltip="Create a playlist, folder or divider" size="sm" disabled={offline} className="bg-raised hover:bg-hover">
+              <Plus className="size-[18px]" aria-hidden />
+            </IconButton>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className={menuContent} align="end" sideOffset={6}>
+              <DropdownMenu.Item className={menuItem} onSelect={() => openDialog({ kind: "create-playlist" })}>
+                <ListMusic className="size-4" aria-hidden /> Playlist
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={menuItem} onSelect={() => openDialog({ kind: "create-folder" })}>
+                <Folder className="size-4" aria-hidden /> Folder
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={menuItem} onSelect={() => void addDivider(queryClient)}>
+                <Minus className="size-4" aria-hidden /> Divider
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
       </div>
       <div className="flex flex-wrap gap-2 px-4 pb-2" role="group" aria-label="Show">
         {FILTERS.map((f) => (
@@ -104,16 +288,13 @@ export function Sidebar() {
             type="button"
             aria-pressed={filter === f.value}
             onClick={() => setFilter(filter === f.value ? "all" : f.value)}
-            className={cn(
-              "h-8 rounded-full px-3 text-[13px] font-medium transition-colors",
-              filter === f.value ? "bg-fg text-panel" : "bg-raised text-fg hover:bg-hover",
-            )}
+            className={cn("h-8 rounded-full px-3 text-[13px] font-medium transition-colors", filter === f.value ? "bg-fg text-panel" : "bg-raised text-fg hover:bg-hover")}
           >
             {f.label}
           </button>
         ))}
       </div>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-2" onDragLeave={(e) => e.currentTarget === e.target && setDrag((d) => ({ ...d, over: null }))}>
         <ul>
           <li>
             <Link
@@ -140,9 +321,18 @@ export function Sidebar() {
                   </div>
                 </li>
               ))
-            : shown.map((entry) => <EntryRow key={entry.key} entry={entry} active={pathname === entryRoute(entry)} />)}
+            : top.map((entry) => renderEntry(entry, 0))}
         </ul>
         {library.isError && !offline && <p className="px-2 py-3 text-[13px] text-muted">Your library couldn’t be loaded.</p>}
+        {library.isSuccess && entries.length <= 1 && (
+          <div className="mx-2 mt-3 rounded-lg bg-raised p-4">
+            <p className="font-semibold">Create your first playlist</p>
+            <p className="mt-1 text-[13px] text-muted">Keep the songs you love together, and download them for offline listening.</p>
+            <button type="button" onClick={() => openDialog({ kind: "create-playlist" })} className="mt-3 h-8 rounded-full bg-fg px-4 text-[13px] font-semibold text-panel hover:scale-105">
+              Create playlist
+            </button>
+          </div>
+        )}
       </nav>
     </aside>
   );

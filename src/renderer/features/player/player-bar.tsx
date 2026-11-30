@@ -1,4 +1,4 @@
-import { Heart, ListMusic, Maximize2, MicVocal, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, SquarePlay, Volume1, Volume2, VolumeX } from "lucide-react";
+import { Heart, ListMusic, Maximize2, MicVocal, Minimize2, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, SquarePlay, Volume1, Volume2, VolumeX } from "lucide-react";
 import { sendRemoteCommand, toggleRemoteMute, useDisplayedTrack, useRemoteDevice, useRemoteState } from "@/components/connect/use-remote";
 import { Artwork } from "@/components/artwork";
 import { ArtistLinks } from "@/components/track-list";
@@ -13,6 +13,7 @@ import { selectCanNext, selectHasQueue, usePlayerStore } from "@/stores/player-s
 import { useUiStore } from "@/stores/ui-store";
 import { useVideoStore } from "@/stores/video-store";
 import { setLiked } from "./actions";
+import { toggleFullScreen } from "./full-screen";
 import { SeekBar, ThinSlider } from "./seek-bar";
 
 const REPEAT_ORDER: RepeatMode[] = ["off", "all", "one"];
@@ -147,7 +148,7 @@ function Extras() {
   const panelOpen = useUiStore((s) => s.rightPanelOpen);
   const tab = useUiStore((s) => s.rightPanelTab);
   const toggle = useUiStore((s) => s.toggleRightPanel);
-  const openFullScreen = useUiStore((s) => s.setFullScreenPlayerOpen);
+  const fullScreen = useUiStore((s) => s.fullScreenPlayerOpen);
   const videoOpen = useVideoStore((s) => Boolean(s.active));
   const { link: videoLink } = useCurrentVideoLink();
   const lyricsOn = panelOpen && tab === "lyrics";
@@ -167,8 +168,15 @@ function Extras() {
         </IconButton>
       )}
       <Volume />
-      <IconButton label="Now Playing, full screen" size="sm" disabled={!track} onClick={() => openFullScreen(true)}>
-        <Maximize2 className="size-4" aria-hidden />
+      <IconButton
+        label={fullScreen ? "Exit full screen" : "Now Playing, full screen"}
+        tooltip={fullScreen ? "Exit full screen (Esc)" : "Full screen"}
+        aria-pressed={fullScreen}
+        size="sm"
+        disabled={!track && !fullScreen}
+        onClick={toggleFullScreen}
+      >
+        {fullScreen ? <Minimize2 className="size-4" aria-hidden /> : <Maximize2 className="size-4" aria-hidden />}
       </IconButton>
     </div>
   );

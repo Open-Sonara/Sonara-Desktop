@@ -81,8 +81,8 @@ const session = {
   features: { offline_downloads: true, webhooks: false, single_sign_on: false, demo: null },
 };
 
-const entry = (kind: string, id: string | null, title: string, subtitle: string | null) => ({
-  key: `${kind}:${id ?? ""}`,
+const entry = (kind: string, id: string | null, title: string, subtitle: string | null, actions: string[] = ["play", "shuffle", "pin", "open"]) => ({
+  key: id ? `${kind}:${id}` : kind,
   kind,
   id,
   title,
@@ -101,8 +101,31 @@ const entry = (kind: string, id: string | null, title: string, subtitle: string 
   last_played_at: null,
   play_count: 0,
   hidden: false,
-  actions: [],
+  actions,
   destination: null,
+});
+
+type Entry = ReturnType<typeof entry>;
+
+const playlist = (id: string, name: string) => ({
+  id,
+  name,
+  description: "",
+  kind: "manual",
+  folder_id: null,
+  visibility: "private",
+  collaborative: false,
+  owner: { id: USER_ID, username: "zoey", display_name: "Zoey" },
+  is_owner: true,
+  access: { role: "owner", can_edit: true, can_share: true, can_add: true, can_remove: true, can_remove_own: true, can_reorder: true },
+  member_count: 1,
+  entry_count: 0,
+  duration_ms: 0,
+  version: 1,
+  artwork_url: null,
+  cover_urls: [],
+  created_at: "2026-11-30T00:00:00Z",
+  updated_at: "2026-11-30T00:00:00Z",
 });
 
 const LYRICS = {
@@ -152,6 +175,10 @@ function readBody(req: IncomingMessage): Promise<string> {
 
 export async function startFakeSonara(port = 0): Promise<FakeSonara> {
   const seen: FakeSonara["seen"] = [];
+  let counter = 0;
+  const newId = () => `77777777-7777-4777-8777-${String(++counter).padStart(12, "0")}`;
+  const library: Entry[] = [entry("liked", null, "Liked Songs", null), entry("album", ALBUM_ID, "City Lights", `Album · ${ARTIST.name}`, ["play", "shuffle", "pin", "remove", "open"])];
+  const names = new Map<string, string>();
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
@@ -175,7 +202,53 @@ export async function startFakeSonara(port = 0): Promise<FakeSonara> {
     if (!authorized) return json(res, 401, { error: { code: "not_authenticated", message: "Sign in first." } });
 
     if (path === "/api/v1/auth/me") return json(res, 200, session);
-    if (path === "/api/v1/me/library") return json(res, 200, { filter: "all", sort: "custom", items: [entry("liked", null, "Liked Songs", null), entry("album", ALBUM_ID, "City Lights", ARTIST.name)] });
+    if (path === "/api/v1/me/library") return json(res, 200, { filter: "all", sort: "custom", items: library });
+    if (path === "/api/v1/playlists" && req.method === "POST") {
+      const { name } = JSON.parse(body || "{}") as { name: string };
+      const id = newId();
+      names.set(id, name);
+      library.push(entry("playlist", id, name, "Playlist · Zoey", ["play", "shuffle", "pin", "rename", "move", "delete", "open"]));
+      return json(res, 201, playlist(id, name));
+    }
+    if (path === "/api/v1/playlists" && req.method === "GET") return json(res, 200, { folders: [], playlists: [...names].map(([id, name]) => playlist(id, name)), liked_count: 0 });
+    const playlistPath = /^\/api\/v1\/playlists\/([0-9a-f-]+)(\/entries)?$/.exec(path);
+    if (playlistPath) {
+      const id = playlistPath[1]!;
+      if (playlistPath[2]) return json(res, 200, { items: [], next_cursor: null });
+      if (req.method === "PATCH") {
+        const { name } = JSON.parse(body || "{}") as { name: string };
+        names.set(id, name);
+        const found = library.find((e) => e.id === id);
+        if (found) found.title = name;
+      }
+      if (req.method === "DELETE") {
+        names.delete(id);
+        library.splice(library.findIndex((e) => e.id === id), 1);
+        res.writeHead(204);
+        return res.end();
+      }
+      return names.has(id) ? json(res, 200, playlist(id, names.get(id)!)) : json(res, 404, { error: { code: "not_found", message: "No such playlist." } });
+    }
+    if (path === "/api/v1/playlist-folders" && req.method === "POST") {
+      const { name } = JSON.parse(body || "{}") as { name: string };
+      const id = newId();
+      library.push(entry("folder", id, name, null, ["pin", "rename", "move", "delete"]));
+      return json(res, 201, { id, name, parent_id: null, depth: 0, position: "a" });
+    }
+    if (path === "/api/v1/me/library/dividers" && req.method === "POST") {
+      const { after } = JSON.parse(body || "{}") as { after?: string };
+      const divider = { ...entry("divider", newId(), "Divider", null, ["remove"]) };
+      divider.key = `divider:${divider.id}`;
+      const at = after ? library.findIndex((e) => e.key === after) + 1 : library.length;
+      library.splice(at, 0, divider);
+      return json(res, 201, divider);
+    }
+    if (path === "/api/v1/me/library/items" && req.method === "DELETE") {
+      const at = library.findIndex((e) => e.key === url.searchParams.get("key"));
+      if (at >= 0) library.splice(at, 1);
+      res.writeHead(204);
+      return res.end();
+    }
     if (path === "/api/v1/me/library/recent") return json(res, 200, { items: [entry("album", ALBUM_ID, "City Lights", ARTIST.name)] });
     if (path === "/api/v1/recommendations/home") return json(res, 200, { cold_start: false, sections: [{ id: "new", title: "New in your library", subtitle: null, mixes: [], tracks: TRACKS }] });
     if (path === `/api/v1/albums/${ALBUM_ID}`) {

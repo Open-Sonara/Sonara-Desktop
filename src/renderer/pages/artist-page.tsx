@@ -6,6 +6,7 @@ import { ActionRow, Page, PageError, PageSkeleton } from "@/components/page";
 import { TrackList } from "@/components/track-list";
 import { Button } from "@/components/ui";
 import { playCollection } from "@/features/library/collections";
+import { SaveToLibraryButton } from "@/features/library/library-entry";
 import { playTracks, startRadio } from "@/features/player/actions";
 import { artistsApi } from "@/lib/api/endpoints";
 import { queryKeys } from "@/lib/api/query-keys";
@@ -40,6 +41,7 @@ export function ArtistPage({ id }: { id: string }) {
         onPlay={() => (current ? toggle() : void playCollection("artist", id, a.name))}
         onShuffle={() => void playCollection("artist", id, a.name, true)}
       >
+        <SaveToLibraryButton type="artist" id={id} title={a.name} />
         <Button size="sm" onClick={() => void startRadio("artist", id)}>
           Artist radio
         </Button>
