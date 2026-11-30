@@ -7,7 +7,7 @@ import { playlistsApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { ApiTrack } from "@/lib/api/types";
-import { addToPlaylist, addToQueue, playNext, setLiked, startRadio } from "@/features/player/actions";
+import { addToPlaylist, addToQueue, playNext, setLiked, setLikedMany, startRadio } from "@/features/player/actions";
 import { useLibraryDialog } from "@/features/library/library-actions";
 import { useAppPrefs } from "@/features/settings/app-prefs";
 import { openTrackVideo } from "@/features/video/open-video";
@@ -107,7 +107,7 @@ export function TrackMenuItems({ kit, track, extra }: { kit: Kit; track: ApiTrac
       </kit.Item>
       <kit.Separator className={menuSeparator} />
       <AddToPlaylistSub kit={kit} trackIds={[track.id]} />
-      <kit.Item className={menuItem} onSelect={() => void setLiked(track.id, !liked)}>
+      <kit.Item className={menuItem} onSelect={() => void setLiked(track.id, !liked, track.title)}>
         {liked ? "Remove from Liked Songs" : "Save to Liked Songs"}
       </kit.Item>
       {extra?.(kit)}
@@ -132,14 +132,15 @@ export function TrackMenuItems({ kit, track, extra }: { kit: Kit; track: ApiTrac
 }
 
 /** A song as far as liking it goes (from a list or the queue). */
-type Likeable = { id: string; liked?: boolean | null };
+type Likeable = { id: string; title?: string; liked?: boolean | null };
 
 /** Saves the songs to Liked Songs, or removes them when all of them are liked already. */
 export function toggleLikedAll(tracks: Likeable[], allLiked: boolean): void {
-  const changing = tracks.filter((t) => isLiked(t) === allLiked);
-  for (const t of changing) void setLiked(t.id, !allLiked);
-  const count = changing.length === 1 ? "1 song" : `${changing.length} songs`;
-  toast.success(allLiked ? `Removed ${count} from Liked Songs` : `Saved ${count} to Liked Songs`);
+  void setLikedMany(
+    tracks.filter((t) => isLiked(t) === allLiked),
+    !allLiked,
+    { notify: true },
+  );
 }
 
 function isLiked(track: Likeable): boolean {

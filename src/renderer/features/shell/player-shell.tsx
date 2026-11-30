@@ -17,6 +17,7 @@ import { Pages } from "./pages";
 import { RightPanel } from "./right-panel";
 import { Sidebar } from "./sidebar";
 import { TitleBar } from "./title-bar";
+import { useUndoShortcuts } from "@/features/undo/undo";
 
 /**
  * The signed-in player: title bar, Your Library on the left, the page in the middle, the queue, lyrics or video on
@@ -26,6 +27,7 @@ export function PlayerShell() {
   const rightOpen = useUiStore((s) => s.rightPanelOpen);
   useDownloadsSync();
   usePlayerShortcuts();
+  useUndoShortcuts();
 
   return (
     <div className="flex h-full flex-col bg-app">

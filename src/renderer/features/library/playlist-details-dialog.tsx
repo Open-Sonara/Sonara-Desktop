@@ -9,6 +9,7 @@ import { playlistsApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { Playlist } from "@/lib/api/types";
+import { recordDetails } from "@/features/undo/playlist-changes";
 import { refreshLibrary } from "./library-actions";
 
 const ACCEPT = "image/jpeg,image/png,image/webp,image/gif";
@@ -34,8 +35,12 @@ function DetailsForm({ playlist, onDone }: { playlist: Playlist; onDone: () => v
     setError(null);
     try {
       let saved = playlist;
-      if (trimmed !== playlist.name || description.trim() !== (playlist.description ?? "")) {
-        saved = await playlistsApi.update(playlist.id, { name: trimmed, description: description.trim(), expected_version: playlist.version });
+      const before = { name: playlist.name, description: playlist.description ?? "" };
+      const after = { name: trimmed, description: description.trim() };
+      if (after.name !== before.name || after.description !== before.description) {
+        saved = await playlistsApi.update(playlist.id, { ...after, expected_version: playlist.version });
+        // Ctrl+Z puts the old name and description back (a new picture isn’t undone).
+        recordDetails(queryClient, playlist.id, before, after);
       }
       if (file) saved = await playlistsApi.setCover(playlist.id, file);
       else if (useGenerated && playlist.artwork_url) saved = await playlistsApi.resetCover(playlist.id);

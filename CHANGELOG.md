@@ -4,6 +4,9 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Added
+- Undo and redo: **Ctrl+Z** takes back your last change and **Ctrl+Y** (or Ctrl+Shift+Z) makes it again, for changes from the last 15 minutes (the history starts over when the app starts). Removing songs from a playlist, removing something from Your Library, removing songs from the queue or clearing it show a toast with **Undo**. Undoable: songs added to, removed from (they go back to their places) and moved in a playlist; a playlist’s name and description; Liked Songs; removing an entry from Your Library; the queue (added, removed, moved, cleared, play next). Deleting a whole playlist can’t be undone (it asks first).
+
 ## [0.4.0] - 2026-11-30
 
 The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.

@@ -53,7 +53,7 @@ function NowPlaying() {
         aria-pressed={liked}
         active={liked}
         size="sm"
-        onClick={() => void setLiked(track.id, !liked)}
+        onClick={() => void setLiked(track.id, !liked, track.title)}
       >
         <Heart className="size-4" fill={liked ? "currentColor" : "none"} aria-hidden />
       </IconButton>

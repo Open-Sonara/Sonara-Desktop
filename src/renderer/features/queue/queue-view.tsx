@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { navigate } from "@/router";
 import { selectCurrentEntry, usePlayerStore } from "@/stores/player-store";
 import type { DropPlace } from "./drop-index";
+import { changeQueue } from "@/features/undo/queue-changes";
 import { moveQueueEntries, removeQueueEntries } from "./move-entries";
 
 type Place = DropPlace;
@@ -80,12 +81,22 @@ function Row({ entry, index, current, selected = false, over = null, handlers, .
         </span>
       </button>
       {!current && (
-        <IconButton label={`Remove ${entry.track.title} from the queue`} tooltip="Remove" size="sm" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => remove(entry.uid)}>
+        <IconButton label={`Remove ${entry.track.title} from the queue`} tooltip="Remove" size="sm" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => changeQueue(`Removed “${entry.track.title}” from the queue`, () => remove(entry.uid), { notify: true })}>
           <X className="size-4" aria-hidden />
         </IconButton>
       )}
     </li>
   );
+}
+
+/** “Night Drive” or “3 songs”, for messages about queue entries. */
+function count(entries: QueueEntry[]): string {
+  return entries.length === 1 ? `“${entries[0]!.track.title}”` : `${entries.length} songs`;
+}
+
+/** Removes songs coming up; the toast’s Undo (or Ctrl+Z) puts them back. */
+function removeFromQueue(entries: QueueEntry[]): void {
+  changeQueue(`Removed ${count(entries)} from the queue`, () => removeQueueEntries(usePlayerStore.getState, entries.map((e) => e.uid)), { notify: true });
 }
 
 /** Right-click on songs coming up: play them next, remove them, add them to a playlist or Liked Songs, go to them. */
@@ -100,10 +111,10 @@ function QueueMenu({ entries, children }: { entries: QueueEntry[]; children: Rea
       <ContextMenu.Portal>
         <ContextMenu.Content className={menuContent} collisionPadding={8}>
           {!one && <ContextMenu.Label className="px-2.5 pb-1 pt-1.5 text-xs font-semibold text-muted">{entries.length} songs selected</ContextMenu.Label>}
-          <ContextMenu.Item className={menuItem} onSelect={() => moveQueueEntries(usePlayerStore.getState, uids, null)}>
+          <ContextMenu.Item className={menuItem} onSelect={() => changeQueue(`${count(entries)} ${entries.length === 1 ? "plays" : "play"} next`, () => moveQueueEntries(usePlayerStore.getState, uids, null))}>
             Play next
           </ContextMenu.Item>
-          <ContextMenu.Item className={menuItem} onSelect={() => removeQueueEntries(usePlayerStore.getState, uids)}>
+          <ContextMenu.Item className={menuItem} onSelect={() => removeFromQueue(entries)}>
             Remove from queue
           </ContextMenu.Item>
           <ContextMenu.Separator className={menuSeparator} />
@@ -190,7 +201,7 @@ export function QueueView() {
         setSelection(selectAll(upNext.length));
       } else if (event.key === "Delete" && !remote) {
         event.preventDefault();
-        removeQueueEntries(usePlayerStore.getState, uidsOf(selection.rows.has(i) ? selected : [i]));
+        removeFromQueue((selection.rows.has(i) ? selected : [i]).map((r) => upNext[r]!));
       } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !ctrl && !event.altKey) {
         const next = i + (event.key === "ArrowDown" ? 1 : -1);
         if (next < 0 || next >= upNext.length) return;
@@ -225,7 +236,8 @@ export function QueueView() {
       setOver(null);
       if (remote || uids === null || uids.includes(entry.uid)) return;
       event.preventDefault();
-      moveQueueEntries(usePlayerStore.getState, uids, { uid: entry.uid, place: placeFor(event) });
+      const place = placeFor(event);
+      changeQueue(`Moved ${uids.length === 1 ? "1 song" : `${uids.length} songs`} in the queue`, () => moveQueueEntries(usePlayerStore.getState, uids, { uid: entry.uid, place }));
     },
   });
 
@@ -248,7 +260,7 @@ export function QueueView() {
             Next up
           </h3>
           {upNext.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={clear}>
+            <Button size="sm" variant="ghost" onClick={() => changeQueue("Cleared the queue", clear, { notify: true })}>
               Clear queue
             </Button>
           )}

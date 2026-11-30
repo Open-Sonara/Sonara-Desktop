@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Download, Folder, FolderOpen, Heart, Library, ListMusic, Minus, Pin, Play, Plus } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useMemo, useState, type DragEvent } from "react";
-import { toast } from "sonner";
 import { Artwork, CoverGrid } from "@/components/artwork";
 import { menuContent, menuItem } from "@/components/track-menu";
 import { IconButton, Skeleton } from "@/components/ui";
@@ -13,7 +12,7 @@ import { LIBRARY_KEY } from "@/features/library/library-entry";
 import { useAppPrefs } from "@/features/settings/app-prefs";
 import { useOffline } from "@/features/offline/use-offline";
 import { droppedTrackIds, isTrackDrag } from "@/features/library/track-drag";
-import { addToPlaylist, setLiked } from "@/features/player/actions";
+import { addToPlaylist, setLikedMany } from "@/features/player/actions";
 import { playlistsApi, workspaceApi } from "@/lib/api/endpoints";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { LibraryEntry, LibraryMove } from "@/lib/api/types";
@@ -108,8 +107,11 @@ export function Sidebar() {
   const dropTracks = (entry: LibraryEntry, trackIds: string[]) => {
     if (trackIds.length === 0) return;
     if (entry.kind === "liked") {
-      for (const id of trackIds) void setLiked(id, true);
-      toast.success(trackIds.length === 1 ? "Added to Liked Songs" : `${trackIds.length} songs added to Liked Songs`);
+      void setLikedMany(
+        trackIds.map((id) => ({ id })),
+        true,
+        { notify: true },
+      );
     } else if (entry.id) void addToPlaylist(entry.id, entry.title, trackIds, queryClient);
   };
 

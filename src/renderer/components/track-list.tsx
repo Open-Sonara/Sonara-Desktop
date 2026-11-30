@@ -35,7 +35,7 @@ function LikeButton({ track }: { track: ApiTrack }) {
       type="button"
       aria-label={liked ? `Remove ${track.title} from Liked Songs` : `Save ${track.title} to Liked Songs`}
       aria-pressed={liked}
-      onClick={() => void setLiked(track.id, !liked)}
+      onClick={() => void setLiked(track.id, !liked, track.title)}
       className={cn("grid size-8 place-items-center rounded-full", liked ? "text-brand" : "text-muted opacity-0 hover:text-fg group-hover:opacity-100 focus-visible:opacity-100")}
     >
       <Heart className="size-4" fill={liked ? "currentColor" : "none"} aria-hidden />

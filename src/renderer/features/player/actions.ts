@@ -12,6 +12,9 @@ import { selectRemoteDevice, selectRemoteState, useConnectStore } from "@/stores
 import { sendRemoteCommand } from "@/components/connect/use-remote";
 import { radioContext } from "@/lib/discovery/discovery";
 import { useAppPrefs, withoutExplicit } from "@/features/settings/app-prefs";
+import { recordAdded } from "@/features/undo/playlist-changes";
+import { changeQueue } from "@/features/undo/queue-changes";
+import { recordChange } from "@/features/undo/undo";
 
 /**
  * Plays a list of tracks from `startIndex`. Tracks that can't play are left out, and explicit ones when this
@@ -34,28 +37,55 @@ export function playTracks(source: ApiTrack[], startIndex = 0, context: Playback
   if (prepared.startUnplayable) toast.info("That track can’t be played, so the next one started.");
 }
 
+const songs = (count: number, title?: string) => (count === 1 && title ? `“${title}”` : count === 1 ? "1 song" : `${count} songs`);
+
 export function playNext(tracks: ApiTrack[] | Track[]): void {
   const items = withoutExplicitItems(tracks).map((t) => ("stream_url" in t && "format" in t ? toPlayerTrack(t as ApiTrack) : (t as Track)));
-  usePlayerStore.getState().playNext(items);
-  toast.success(items.length === 1 ? "Plays next" : `${items.length} tracks play next`);
+  if (items.length === 0) return;
+  changeQueue(`${songs(items.length, items[0]?.title)} ${items.length === 1 ? "plays" : "play"} next`, () => usePlayerStore.getState().playNext(items), { notify: true });
 }
 
 export function addToQueue(tracks: ApiTrack[] | Track[]): void {
   const items = withoutExplicitItems(tracks).map((t) => ("stream_url" in t && "format" in t ? toPlayerTrack(t as ApiTrack) : (t as Track)));
-  usePlayerStore.getState().addToQueue(items);
-  toast.success(items.length === 1 ? "Added to the queue" : `${items.length} tracks added to the queue`);
+  if (items.length === 0) return;
+  changeQueue(`Added ${songs(items.length, items[0]?.title)} to the queue`, () => usePlayerStore.getState().addToQueue(items), { notify: true });
 }
 
-export async function setLiked(trackId: string, liked: boolean): Promise<void> {
+/** Saves songs to Liked Songs or removes them (shown at once); throws, after putting them back, when that fails. */
+async function saveLiked(trackIds: string[], liked: boolean): Promise<void> {
   const likes = useLikesStore.getState();
-  likes.setTrack(trackId, liked);
+  const before = new Map(trackIds.map((id) => [id, likes.tracks[id]]));
+  for (const id of trackIds) likes.setTrack(id, liked);
   try {
-    if (liked) await favoritesApi.like("track", trackId);
-    else await favoritesApi.unlike("track", trackId);
+    await Promise.all(trackIds.map((id) => (liked ? favoritesApi.like("track", id) : favoritesApi.unlike("track", id))));
   } catch (error) {
-    likes.setTrack(trackId, !liked);
-    toast.error(errorMessage(error, liked ? "Couldn’t add it to Liked Songs." : "Couldn’t remove it from Liked Songs."));
+    for (const id of trackIds) likes.setTrack(id, before.get(id) ?? !liked);
+    throw error;
   }
+}
+
+/** Saves a song to Liked Songs or removes it; Ctrl+Z takes it back. */
+export async function setLiked(trackId: string, liked: boolean, title?: string): Promise<void> {
+  await setLikedMany([{ id: trackId, title }], liked);
+}
+
+/** Saves songs to Liked Songs or removes them, as one change Ctrl+Z (or, with `notify`, the toast) takes back. */
+export async function setLikedMany(tracks: { id: string; title?: string }[], liked: boolean, { notify = false } = {}): Promise<void> {
+  const ids = tracks.map((t) => t.id);
+  if (ids.length === 0) return;
+  try {
+    await saveLiked(ids, liked);
+  } catch (error) {
+    toast.error(errorMessage(error, liked ? "Couldn’t add it to Liked Songs." : "Couldn’t remove it from Liked Songs."));
+    return;
+  }
+  const what = songs(ids.length, tracks[0]?.title);
+  recordChange(
+    liked ? `Saved ${what} to Liked Songs` : `Removed ${what} from Liked Songs`,
+    () => saveLiked(ids, !liked),
+    () => saveLiked(ids, liked),
+    { notify },
+  );
 }
 
 /** Turns the volume up or down by `delta` (0–1), on the device that plays (this one, or the one it controls). */
@@ -71,12 +101,17 @@ export function changeVolume(delta: number): void {
   player.setVolume(Math.min(1, Math.max(0, from + delta)));
 }
 
-/** Adds songs to a playlist; with the query client, the playlist's page and Your Library show them at once. */
+/**
+ * Adds songs to a playlist; with the query client, the playlist's page and Your Library show them at once. The toast's
+ * Undo (or Ctrl+Z) removes them again.
+ */
 export async function addToPlaylist(playlistId: string, playlistName: string, trackIds: string[], queryClient?: QueryClient): Promise<void> {
   try {
     const result = await playlistsApi.addTracks(playlistId, { track_ids: trackIds });
     const added = (result as { added?: number }).added ?? trackIds.length;
-    toast.success(added === 0 ? `Already in ${playlistName}` : `Added to ${playlistName}`);
+    if (added === 0) toast.success(`Already in ${playlistName}`);
+    else if (result.entry_ids?.length) recordAdded(queryClient, { id: playlistId, name: playlistName }, trackIds, result.entry_ids, true);
+    else toast.success(`Added to ${playlistName}`);
     if (queryClient && added > 0) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.playlist(playlistId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });

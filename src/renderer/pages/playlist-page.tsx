@@ -12,6 +12,7 @@ import { PlaylistDetailsDialog } from "@/features/library/playlist-details-dialo
 import { PlaylistFinder } from "@/features/library/playlist-finder";
 import { DownloadButton } from "@/features/offline/download-button";
 import { playTracks } from "@/features/player/actions";
+import { recordMoved, recordRemoved } from "@/features/undo/playlist-changes";
 import { playlistsApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/query-keys";
@@ -38,7 +39,8 @@ export function PlaylistPage({ id }: { id: string }) {
   if (entries.isError) return <PageError error={entries.error} onRetry={() => void entries.refetch()} what="This playlist" />;
 
   const p = playlist.data;
-  const rows = entries.data.pages.flatMap((page) => page.items).filter((e) => e.track);
+  const loaded = entries.data.pages.flatMap((page) => page.items);
+  const rows = loaded.filter((e) => e.track);
   const tracks = rows.map((e) => e.track!) as ApiTrack[];
   // Searching in the playlist shows the matching songs; playing one still plays the playlist from there.
   const visible = filter.trim() ? rows.filter((e) => matchesFilter(e.track!, filter)) : rows;
@@ -57,6 +59,8 @@ export function PlaylistPage({ id }: { id: string }) {
     const target = rows[to];
     if (moving.length === 0 || !target || moving.some((e) => e.id === target.id)) return;
     const ids = new Set(moving.map((e) => e.id));
+    const before = loaded.map((e) => e.id);
+    const anchor = { [place === "before" ? "before_entry_id" : "after_entry_id"]: target.id };
     queryClient.setQueryData<InfiniteData<Paginated<PlaylistEntry>>>(entriesKey, (data) => {
       if (!data) return data;
       const all = data.pages.flatMap((page) => page.items).filter((e) => !ids.has(e.id));
@@ -65,8 +69,9 @@ export function PlaylistPage({ id }: { id: string }) {
       return { ...data, pages: data.pages.map((page, i) => ({ ...page, items: i === 0 ? all : [] })) };
     });
     try {
-      const saved = await playlistsApi.reorder(id, { entry_ids: moving.map((e) => e.id), [place === "before" ? "before_entry_id" : "after_entry_id"]: target.id, expected_version: p.version });
+      const saved = await playlistsApi.reorder(id, { entry_ids: moving.map((e) => e.id), ...anchor, expected_version: p.version });
       queryClient.setQueryData(queryKeys.playlist(id), saved);
+      recordMoved(queryClient, { id, name: p.name }, before, [...ids], anchor);
     } catch (error) {
       toast.error(errorMessage(error, moving.length === 1 ? "Couldn’t move the song." : "Couldn’t move the songs."));
       await queryClient.invalidateQueries({ queryKey: queryKeys.playlist(id) });
@@ -81,7 +86,7 @@ export function PlaylistPage({ id }: { id: string }) {
         removing.map((e) => e.id),
       );
       await queryClient.invalidateQueries({ queryKey: queryKeys.playlist(id) });
-      toast.success(removing.length === 1 ? `Removed from ${p.name}` : `Removed ${removing.length} songs from ${p.name}`);
+      recordRemoved(queryClient, { id, name: p.name }, loaded, removing);
     } catch (error) {
       toast.error(errorMessage(error, removing.length === 1 ? "Couldn’t remove it from the playlist." : "Couldn’t remove them from the playlist."));
     }

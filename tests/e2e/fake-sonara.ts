@@ -277,11 +277,14 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     if (addTracks && req.method === "POST") {
       const id = addTracks[1]!;
       const { track_ids = [] } = JSON.parse(body || "{}") as { track_ids?: string[] };
+      const { before_entry_id } = JSON.parse(body || "{}") as { before_entry_id?: string };
       const list = songs.get(id) ?? [];
-      for (const trackId of track_ids) list.push({ id: newId(), track: TRACKS.find((t) => t.id === trackId)! });
+      const added = track_ids.map((trackId) => ({ id: newId(), track: TRACKS.find((t) => t.id === trackId)! }));
+      const at = before_entry_id ? list.findIndex((e) => e.id === before_entry_id) : -1;
+      list.splice(at >= 0 ? at : list.length, 0, ...added);
       songs.set(id, list);
       bump(id);
-      return json(res, 200, { added: track_ids.length, skipped_duplicates: 0, playlist: playlistOut(id) });
+      return json(res, 200, { added: added.length, skipped_duplicates: 0, entry_ids: added.map((e) => e.id), playlist: playlistOut(id) });
     }
     const order = /^\/api\/v1\/playlists\/([0-9a-f-]+)\/order$/.exec(path);
     if (order && req.method === "PATCH") {

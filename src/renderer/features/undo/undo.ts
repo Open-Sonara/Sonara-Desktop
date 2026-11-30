@@ -1,0 +1,98 @@
+import { useEffect } from "react";
+import { toast } from "sonner";
+import { errorMessage } from "@/lib/api/errors";
+import { isTypingTarget } from "@/lib/player/shortcuts";
+import { createHistory, type UndoStep } from "./history";
+
+/** How long a change can be undone. */
+export const UNDO_MINUTES = 15;
+
+const history = createHistory({ windowMs: UNDO_MINUTES * 60_000, max: 50 });
+let busy = false;
+
+/** Thrown by an undo or redo that can't be done any more (the playlist changed meanwhile…), with the reason. */
+export class UndoConflict extends Error {}
+
+/**
+ * Records a change that can be undone (Ctrl+Z, or the toast's Undo button when `notify`) and redone (Ctrl+Y).
+ * `label` says what was done, in the past tense: "Removed 3 songs from Road trip".
+ */
+export function recordChange(label: string, undo: () => Promise<void>, redo: () => Promise<void>, { notify = false } = {}): void {
+  const step = history.record(label, undo, redo);
+  if (notify) toast.success(label, { action: { label: "Undo", onClick: () => void undoStep(step.id) } });
+}
+
+async function perform(step: UndoStep, direction: "undo" | "redo"): Promise<void> {
+  if (busy) return;
+  busy = true;
+  try {
+    await (direction === "undo" ? step.undo() : step.redo());
+    if (direction === "undo") {
+      history.markUndone(step);
+      toast.success(`Undone: ${step.label}`, { action: { label: "Redo", onClick: () => void redoLast() } });
+    } else {
+      history.markRedone(step);
+      toast.success(`Redone: ${step.label}`, { action: { label: "Undo", onClick: () => void undoStep(step.id) } });
+    }
+  } catch (error) {
+    history.forget(step);
+    toast.error(errorMessage(error, direction === "undo" ? `Couldn’t undo: ${step.label}` : `Couldn’t redo: ${step.label}`));
+  } finally {
+    busy = false;
+  }
+}
+
+/** Takes back the latest change (Ctrl+Z). */
+export async function undoLast(): Promise<void> {
+  const step = history.peekUndo();
+  if (!step) {
+    toast.info(`Nothing to undo. Changes can be undone for ${UNDO_MINUTES} minutes.`);
+    return;
+  }
+  await perform(step, "undo");
+}
+
+/** Takes back one change (a toast's Undo button), if it can still be undone. */
+export async function undoStep(id: number): Promise<void> {
+  const step = history.find(id);
+  if (!step) {
+    toast.info(`That can’t be undone any more: changes can be undone for ${UNDO_MINUTES} minutes.`);
+    return;
+  }
+  await perform(step, "undo");
+}
+
+/** Makes the last undone change again (Ctrl+Y or Ctrl+Shift+Z). */
+export async function redoLast(): Promise<void> {
+  const step = history.peekRedo();
+  if (!step) {
+    toast.info("Nothing to redo.");
+    return;
+  }
+  await perform(step, "redo");
+}
+
+/**
+ * Ctrl+Z undoes and Ctrl+Y (or Ctrl+Shift+Z) redoes, outside text fields (they keep their own undo). The history
+ * belongs to this sign-in: it's cleared when the player closes (signing out, another server).
+ */
+export function useUndoShortcuts(): void {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || isTypingTarget(event.target)) return;
+      const key = event.key.toLowerCase();
+      if (key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        void undoLast();
+      } else if (key === "y" || (key === "z" && event.shiftKey)) {
+        event.preventDefault();
+        void redoLast();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      history.clear();
+    };
+  }, []);
+}

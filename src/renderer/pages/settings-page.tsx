@@ -45,6 +45,8 @@ const SHORTCUTS: [keys: string[], action: string][] = [
   [["Alt", "→"], "Go forward"],
   [["Ctrl", "K"], "Search"],
   [["Ctrl", "F"], "Search in a playlist or Liked Songs"],
+  [["Ctrl", "Z"], "Undo (changes from the last 15 minutes)"],
+  [["Ctrl", "Y"], "Redo (also Ctrl+Shift+Z)"],
   [["F11"], "Full screen"],
   [["Esc"], "Leave full screen, or close Now Playing"],
 ];

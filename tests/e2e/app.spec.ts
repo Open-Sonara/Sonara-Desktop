@@ -533,6 +533,77 @@ test("selects songs coming up in the queue to play them next or remove them", as
   }
 });
 
+test("undo and redo: songs added to and removed from a playlist, a move, a like, a cleared queue", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    const library = window.getByRole("complementary", { name: "Your Library" });
+    // The toast whose message starts with this (not "Redone: …" saying the same).
+    const undoIn = (message: string) =>
+      window
+        .locator("[data-sonner-toast]")
+        .filter({ has: window.locator("[data-title]", { hasText: message }) })
+        .filter({ hasNotText: "Redone:" })
+        .getByRole("button", { name: "Undo" });
+    await library.getByRole("button", { name: "Create" }).click();
+    await window.getByRole("menuitem", { name: "Playlist" }).click();
+    await window.getByRole("dialog").getByLabel("Name").fill("Undo me");
+    await window.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+    await expect(window.getByRole("heading", { name: "Undo me", level: 1 })).toBeVisible();
+
+    // Added songs: the toast's Undo removes them, Ctrl+Y adds them again.
+    await library.getByRole("link").filter({ hasText: "City Lights" }).filter({ hasText: "Album" }).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Add to playlist" }).hover();
+    await window.getByRole("menuitem", { name: "Undo me" }).press("Enter");
+    await expect.poll(() => server.playlistTitles("Undo me")).toEqual(["Night Drive", "Neon Rain"]);
+    await undoIn("Added 2 songs to Undo me").click();
+    await expect.poll(() => server.playlistTitles("Undo me")).toEqual([]);
+    await window.keyboard.press("Control+y");
+    await expect.poll(() => server.playlistTitles("Undo me")).toEqual(["Night Drive", "Neon Rain"]);
+    // A closing toast gives the keyboard back to what had it before; let it close before using the keyboard here.
+    await expect(undoIn("Added 2 songs to Undo me")).toHaveCount(0);
+
+    // A removed song goes back to its place.
+    const songs = window.getByRole("table", { name: "Songs in Undo me" });
+    await songs.getByText("Night Drive", { exact: true }).click();
+    await window.keyboard.press("Delete");
+    await expect.poll(() => server.playlistTitles("Undo me")).toEqual(["Neon Rain"]);
+    await undoIn("Removed “Night Drive” from Undo me").click();
+    await expect.poll(() => server.playlistTitles("Undo me")).toEqual(["Night Drive", "Neon Rain"]);
+    await expect(undoIn("Removed “Night Drive” from Undo me")).toHaveCount(0);
+    await expect(songs.locator('[role="row"][aria-selected]').first()).toContainText("Night Drive");
+
+    // A move, undone with Ctrl+Z (once the toasts are gone: they cover the rows in the small test window).
+    await window.mouse.move(5, 5);
+    await expect(window.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
+    const rows = songs.locator('[role="row"][aria-selected]');
+    await rows.nth(1).dragTo(rows.nth(0), { targetPosition: { x: 60, y: 4 } });
+    await expect.poll(() => server.playlistTitles("Undo me")).toEqual(["Neon Rain", "Night Drive"]);
+    await window.keyboard.press("Control+z");
+    await expect.poll(() => server.playlistTitles("Undo me")).toEqual(["Night Drive", "Neon Rain"]);
+
+    // A like, undone with Ctrl+Z.
+    await rows.nth(0).hover();
+    await rows.nth(0).getByRole("button", { name: "Save Night Drive to Liked Songs" }).click();
+    await expect.poll(() => server.likedTracks()).toEqual([TRACK_IDS[0]]);
+    await window.keyboard.press("Control+z");
+    await expect.poll(() => server.likedTracks()).toEqual([]);
+
+    // A cleared queue comes back.
+    await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await window.getByRole("button", { name: "Queue", exact: true }).click();
+    await window.getByRole("button", { name: "Clear queue" }).click();
+    await expect(window.getByText("The queue is empty.", { exact: false })).toBeVisible();
+    await undoIn("Cleared the queue").click();
+    await expect(window.getByRole("list", { name: "Next up" }).getByRole("listitem")).toHaveText([/Neon Rain/]);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("a server error on a page names its reference, for the server log", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();
