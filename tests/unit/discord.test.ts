@@ -31,6 +31,7 @@ describe("what Discord shows", () => {
   it("is the song, its artist and album, and how far along it is", () => {
     expect(buildActivity(playing, 1_000_000)).toEqual({
       type: 2,
+      status_display_type: 2,
       details: "Midnight Drive",
       state: "Nova Lines",
       assets: { large_image: SONARA_ICON, large_text: "Night Signals" },

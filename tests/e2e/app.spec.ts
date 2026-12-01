@@ -746,7 +746,7 @@ test("shows what's playing on Discord when that's turned on, and clears it when 
 
     await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
     await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
-    await expect.poll(() => activities().at(-1)).toMatchObject({ type: 2, details: "Night Drive", state: "Aurora Lane", assets: { large_text: "City Lights" } });
+    await expect.poll(() => activities().at(-1)).toMatchObject({ type: 2, status_display_type: 2, details: "Night Drive", state: "Aurora Lane", assets: { large_text: "City Lights" } });
     expect(activities().at(-1)?.timestamps).toBeTruthy();
 
     await window.getByRole("contentinfo", { name: "Player" }).getByRole("button", { name: "Pause", exact: true }).click();

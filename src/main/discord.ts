@@ -75,13 +75,15 @@ function line(text: string | null | undefined, fallback: string): string {
 }
 
 /**
- * What Discord shows: "Listening to Sonara", the song, the artist, the album (over the picture) and, while it plays, a
- * bar of how far along it is. Nothing while nothing plays (paused, stopped).
+ * What Discord shows: "Listening to Sonara" on the profile with the song, the artist, the album (over the picture) and,
+ * while it plays, a bar of how far along it is; the member list shows the song. Nothing while nothing plays.
  */
 export function buildActivity(state: PresenceState | null, now = Date.now()): Record<string, unknown> | null {
   if (!state || !state.playing || !state.title) return null;
   const activity: Record<string, unknown> = {
     type: 2, // Listening
+    // The member list and the short status show the song (“♫ Midnight Drive”) instead of the app’s name.
+    status_display_type: 2, // Details
     details: line(state.title, "A song"),
     state: line(state.artist, "Unknown artist"),
     assets: { large_image: SONARA_ICON, large_text: line(state.album ?? "Sonara", "Sonara") },

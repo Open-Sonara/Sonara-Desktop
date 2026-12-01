@@ -4,6 +4,9 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Changed
+- Discord’s member list and short status show the song (“♫ Midnight Drive”) instead of “Sonara”; the profile still says “Listening to Sonara” with the song, artist and album.
+
 ## [0.7.0] - 2026-12-01
 
 The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
