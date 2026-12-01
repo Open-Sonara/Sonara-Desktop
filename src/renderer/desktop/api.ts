@@ -1,10 +1,10 @@
-import type { OfflineState, OfflineUser } from "../../main/offline-store";
+import type { OfflineState, OfflineUser, TrackDownload } from "../../main/offline-store";
 import type { OfflineKind, OfflineQuality } from "@/lib/offline/bookkeeping";
 import type { Track } from "@/lib/player/types";
 import type { AppPreference, AppState, ConnectResult, PlaybackCommand, PlaybackState, PresenceState } from "../../shared/ipc";
 export type { DiscordStatus } from "../../shared/ipc";
 
-export type { AppState, ConnectResult, OfflineState, PlaybackCommand, PlaybackState };
+export type { AppState, ConnectResult, OfflineState, PlaybackCommand, PlaybackState, TrackDownload };
 
 export interface OfflineSaveRequest {
   kind: OfflineKind;
@@ -41,6 +41,8 @@ export interface DesktopApi {
   offline: {
     state(): Promise<OfflineState>;
     onChanged(handler: (state: OfflineState) => void): () => void;
+    /** How far each song in a running download is (often, while downloading). */
+    onProgress(handler: (progress: Record<string, TrackDownload>) => void): () => void;
     save(request: OfflineSaveRequest): void;
     remove(key: string): Promise<void>;
     clear(): Promise<void>;
@@ -74,7 +76,7 @@ const missing: DesktopApi = {
   checkForUpdates: () => {},
   notify: () => {},
   relaunch: () => {},
-  offline: { state: unavailable, onChanged: () => () => {}, save: () => {}, remove: unavailable, clear: unavailable, openFolder: () => {} },
+  offline: { state: unavailable, onChanged: () => () => {}, onProgress: () => () => {}, save: () => {}, remove: unavailable, clear: unavailable, openFolder: () => {} },
 };
 
 export function desktop(): DesktopApi {

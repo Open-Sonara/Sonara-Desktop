@@ -1,4 +1,4 @@
-import { AlertTriangle, CircleSlash, Clock, Clock3, Heart, Loader2, MoreHorizontal, Music2, Pause, Play, X } from "lucide-react";
+import { AlertTriangle, CircleArrowDown, CircleSlash, Clock, Clock3, Heart, Loader2, MoreHorizontal, Music2, Pause, Play, SquarePlay, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import type { ApiTrack } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,8 @@ import { selectCurrentEntry, usePlayerStore } from "@/stores/player-store";
 import { useTrackLiked } from "@/stores/likes-store";
 import { useAppPrefs } from "@/features/settings/app-prefs";
 import type { PendingSong } from "@/features/library/pending-songs";
+import { useDownloads } from "@/features/offline/use-offline";
+import type { TrackDownload } from "@/desktop/api";
 import { isTrackDrag, startTrackDrag } from "@/features/library/track-drag";
 import { Artwork } from "./artwork";
 import { TrackContextMenu, TrackDropdown, menuItem, type MenuKit } from "./track-menu";
@@ -88,6 +90,7 @@ export function TrackList({
   const playing = usePlayerStore((s) => s.isPlaying);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const allowExplicit = useAppPrefs((s) => s.allowExplicit);
+  const musicVideos = useAppPrefs((s) => s.musicVideos);
   const table = useRef<HTMLDivElement>(null);
 
   // The selection belongs to this list of songs: another list (a filter, a reorder, more loaded) starts without one.
@@ -244,7 +247,7 @@ export function TrackList({
                 >
                   {dropHere && <span aria-hidden className={cn("pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-brand", dropHere === "before" ? "top-0" : "bottom-0")} />}
                   <div role="cell" className="relative flex justify-end text-muted tabular-nums">
-                    <span className={cn("group-hover:invisible", current && "text-brand")}>{current && playing ? <EqualizerBars /> : number}</span>
+                    <span className={cn("group-hover:invisible", current && "text-brand")}>{current && playing ? <EqualizerBars /> : <NumberOrRing trackId={track.id} number={number} />}</span>
                     <button
                       type="button"
                       aria-label={current && playing ? `Pause ${track.title}` : `Play ${track.title}`}
@@ -259,11 +262,13 @@ export function TrackList({
                     <div className="grid min-w-0">
                       <span className={cn("truncate text-[15px]", current ? "text-brand" : "text-fg")}>{track.title}</span>
                       <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
+                        <DownloadedIcon trackId={track.id} />
                         {track.explicit && (
-                          <span aria-label="Explicit" className="shrink-0 rounded-[3px] bg-muted/80 px-1 text-[10px] font-bold leading-4 text-panel">
+                          <span aria-label="Explicit" title="Explicit" className="shrink-0 rounded-[3px] bg-muted/80 px-1 text-[10px] font-bold leading-4 text-panel">
                             E
                           </span>
                         )}
+                        {track.has_video && musicVideos && <SquarePlay className="size-3.5 shrink-0" aria-label="Has a music video" role="img" />}
                         <ArtistLinks artists={track.artists} />
                       </span>
                     </div>
@@ -368,6 +373,48 @@ function PendingRow({
       </div>
     </div>
   );
+}
+
+/** A song’s number, or while it downloads (or waits to) a ring of how far along it is. */
+function NumberOrRing({ trackId, number }: { trackId: string; number: number }) {
+  const download = useDownloads((s) => s.tracks[trackId.toLowerCase()]);
+  return download ? <DownloadRing download={download} /> : <>{number}</>;
+}
+
+/** A ring that fills as a song downloads: empty while it waits its turn, spinning when the size isn’t known. */
+export function DownloadRing({ download, className }: { download: TrackDownload; className?: string }) {
+  const label = download.waiting ? "Waiting to download" : download.fraction === null ? "Downloading" : `Downloading, ${Math.round(download.fraction * 100)}%`;
+  const radius = 6;
+  const length = 2 * Math.PI * radius;
+  const filled = download.waiting ? 0 : (download.fraction ?? 0.25);
+  return (
+    <span role="img" aria-label={label} title={label} className={cn("inline-grid size-4 place-items-center align-middle", className)}>
+      <svg viewBox="0 0 16 16" className={cn("size-4", !download.waiting && download.fraction === null && "animate-spin")} aria-hidden>
+        <circle cx="8" cy="8" r={radius} fill="none" stroke="currentColor" strokeOpacity="0.3" strokeWidth="2" />
+        {filled > 0 && (
+          <circle
+            cx="8"
+            cy="8"
+            r={radius}
+            fill="none"
+            stroke="var(--color-brand)"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeDasharray={length}
+            strokeDashoffset={length * (1 - filled)}
+            transform="rotate(-90 8 8)"
+          />
+        )}
+      </svg>
+    </span>
+  );
+}
+
+/** The mark of a song downloaded to this computer. */
+function DownloadedIcon({ trackId }: { trackId: string }) {
+  const downloaded = useDownloads((s) => s.downloadedIds.has(trackId.toLowerCase()));
+  if (!downloaded) return null;
+  return <CircleArrowDown className="size-3.5 shrink-0 text-brand" fill="currentColor" stroke="var(--color-panel)" strokeWidth={2.5} aria-label="Downloaded" role="img" />;
 }
 
 /** The little bars that show which row is playing. */

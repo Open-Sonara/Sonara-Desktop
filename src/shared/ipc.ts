@@ -19,6 +19,7 @@ export const Channels = {
   checkForUpdates: "app:check-updates",
   offlineState: "offline:state",
   offlineChanged: "offline:changed",
+  offlineProgress: "offline:progress",
   offlineSave: "offline:save",
   offlineRemove: "offline:remove",
   offlineClear: "offline:clear",

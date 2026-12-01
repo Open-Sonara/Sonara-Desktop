@@ -68,6 +68,7 @@ export class DesktopApp {
   private quitting = false;
   private boundsTimer: NodeJS.Timeout | null = null;
   private offlineTimer: NodeJS.Timeout | null = null;
+  private progressTimer: NodeJS.Timeout | null = null;
   private crashes: number[] = [];
   private readonly assetsDir = join(__dirname, "assets");
   private readonly platformName = PLATFORM_NAMES[process.platform] ?? process.platform;
@@ -84,7 +85,11 @@ export class DesktopApp {
       encrypt: (plain) => safeStorage.encryptString(plain).toString("base64"),
       decrypt: (stored) => safeStorage.decryptString(Buffer.from(stored, "base64")),
     });
-    this.offline = new OfflineStore(join(userData, "offline"), () => this.offlineChangedSoon());
+    this.offline = new OfflineStore(
+      join(userData, "offline"),
+      () => this.offlineChangedSoon(),
+      () => this.offlineProgressSoon(),
+    );
     this.discord = new DiscordPresence(discordAppId(), () => this.emitChanged());
     if (discordAppId()) this.discord.setEnabled(this.store.get().discordPresence);
     this.log.info(`Sonara ${app.getVersion()} starting (Electron ${process.versions.electron})`);
@@ -543,6 +548,16 @@ export class DesktopApp {
   }
 
   // ---- Downloads ----
+
+  /** How far each song in a running download is, for the rings in song lists (at most five times a second). */
+  private offlineProgressSoon(): void {
+    if (this.progressTimer) return;
+    this.progressTimer = setTimeout(() => {
+      this.progressTimer = null;
+      const wc = this.window?.webContents;
+      if (wc && !wc.isDestroyed()) wc.send(Channels.offlineProgress, this.offline.trackProgress());
+    }, 200);
+  }
 
   private offlineChangedSoon(): void {
     if (this.offlineTimer) return;

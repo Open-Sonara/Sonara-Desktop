@@ -224,6 +224,8 @@ export interface FakeSonaraOptions {
   audioSeconds?: number;
   /** Answer changes (anything but GET) this much later, like a slower server or machine (the change is made at once). */
   writeDelayMs?: number;
+  /** Send audio slowly (a pause between 64 KB chunks), so a download can be watched as it goes. */
+  slowAudioMs?: number;
 }
 
 export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {}): Promise<FakeSonara> {
@@ -262,6 +264,11 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
       while (offset < body.length) {
         const chunk = body.subarray(offset, offset + 64 * 1024);
         offset += chunk.length;
+        if (options.slowAudioMs) {
+          res.write(chunk);
+          if (!done) setTimeout(write, options.slowAudioMs);
+          return;
+        }
         if (!res.write(chunk)) return void res.once("drain", write);
       }
       res.end();

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
-import { desktop, type OfflineState } from "@/desktop/api";
+import { desktop, type OfflineState, type TrackDownload } from "@/desktop/api";
 import { collectionKey, DEFAULT_OFFLINE_QUALITY, type OfflineKind, type OfflineQuality } from "@/lib/offline/bookkeeping";
 import type { ApiTrack, User } from "@/lib/api/types";
 import { preparePlayback } from "@/lib/library/track-mapping";
@@ -13,8 +13,13 @@ const QUALITY_KEY = "sonara.desktop.offline-quality";
 
 interface OfflineStoreState {
   state: OfflineState | null;
+  /** Downloaded songs, by id (lowercase), for the icon next to them. */
+  downloadedIds: ReadonlySet<string>;
+  /** Songs in downloads that are running, by id (lowercase): waiting, or how much has arrived. */
+  tracks: Record<string, TrackDownload>;
   quality: OfflineQuality;
   setState: (state: OfflineState) => void;
+  setTracks: (tracks: Record<string, TrackDownload>) => void;
   setQuality: (quality: OfflineQuality) => void;
 }
 
@@ -26,8 +31,11 @@ function readQuality(): OfflineQuality {
 /** Downloads on this computer, as the main process keeps them. */
 export const useDownloads = create<OfflineStoreState>()((set) => ({
   state: null,
+  downloadedIds: new Set(),
+  tracks: {},
   quality: readQuality(),
-  setState: (state) => set({ state }),
+  setState: (state) => set({ state, downloadedIds: new Set(state.tracks.map((t) => t.id.toLowerCase())), tracks: state.downloading ?? {} }),
+  setTracks: (tracks) => set({ tracks }),
   setQuality: (quality) => {
     safeStorage.setItem(QUALITY_KEY, quality);
     set({ quality });
@@ -41,6 +49,9 @@ export function useDownloadsSync(): void {
     const unsubscribe = desktop().offline.onChanged((state) => {
       if (alive) useDownloads.getState().setState(state);
     });
+    const unsubscribeProgress = desktop().offline.onProgress((tracks) => {
+      if (alive) useDownloads.getState().setTracks(tracks);
+    });
     desktop()
       .offline.state()
       .then((state) => alive && useDownloads.getState().setState(state))
@@ -48,6 +59,7 @@ export function useDownloadsSync(): void {
     return () => {
       alive = false;
       unsubscribe();
+      unsubscribeProgress();
     };
   }, []);
 }
@@ -62,11 +74,19 @@ export function downloadKey(kind: OfflineKind, id: string | null): string {
   return collectionKey(kind, id);
 }
 
-/** Downloads (or re-syncs) an album, playlist or Liked Songs. */
-export function saveForOffline(input: { kind: OfflineKind; id: string | null; name: string; artworkUrl: string | null; tracks: ApiTrack[] }, user: User): void {
+/** The songs a download of these tracks keeps (playable ones), by id: what a downloaded collection should hold. */
+export function downloadableIds(tracks: ApiTrack[]): string[] {
+  return preparePlayback(tracks).tracks.map((t) => t.id.toLowerCase());
+}
+
+/**
+ * Downloads (or re-syncs) an album, playlist or Liked Songs. `quiet` for a downloaded collection keeping itself in step
+ * (new songs download, removed ones go) without a toast.
+ */
+export function saveForOffline(input: { kind: OfflineKind; id: string | null; name: string; artworkUrl: string | null; tracks: ApiTrack[] }, user: User, { quiet = false } = {}): void {
   const { tracks } = preparePlayback(input.tracks);
   if (tracks.length === 0) {
-    toast.info(`“${input.name}” has nothing to download.`);
+    if (!quiet) toast.info(`“${input.name}” has nothing to download.`);
     return;
   }
   desktop().offline.save({
@@ -79,7 +99,7 @@ export function saveForOffline(input: { kind: OfflineKind; id: string | null; na
     formats: usePlaybackSettings.getState().formats,
     user: { id: user.id, username: user.username, display_name: user.display_name },
   });
-  toast.success(`Downloading “${input.name}”`);
+  if (!quiet) toast.success(`Downloading “${input.name}”`);
 }
 
 export async function removeDownload(key: string, name: string): Promise<void> {

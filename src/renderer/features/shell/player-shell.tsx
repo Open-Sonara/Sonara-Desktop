@@ -20,6 +20,7 @@ import { TitleBar } from "./title-bar";
 import { useUndoShortcuts } from "@/features/undo/undo";
 import { LyricsDialog } from "@/features/lyrics/lyrics-dialog";
 import { DiscordPresenceReporter } from "@/features/player/discord-presence";
+import { DownloadsInStep } from "@/features/offline/keep-in-step";
 
 /**
  * The signed-in player: title bar, Your Library on the left, the page in the middle, the queue, lyrics or video on
@@ -50,6 +51,7 @@ export function PlayerShell() {
       <LyricsPrefsSync />
       <DesktopIntegration />
       <DiscordPresenceReporter />
+      <DownloadsInStep />
       <LyricsPrefetch />
       <LibraryDialogs />
       <LyricsDialog />

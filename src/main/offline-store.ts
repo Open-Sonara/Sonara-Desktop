@@ -52,6 +52,12 @@ export interface OfflineProgress {
   failed: number;
 }
 
+/** A song in a download that’s running: waiting its turn, or how much of it has arrived (null: size unknown). */
+export interface TrackDownload {
+  waiting: boolean;
+  fraction: number | null;
+}
+
 export interface OfflineState {
   user: OfflineUser | null;
   collections: OfflineCollection[];
@@ -61,6 +67,8 @@ export interface OfflineState {
   /** Where this server's downloads are kept. */
   folder: string | null;
   progress: Record<string, OfflineProgress>;
+  /** Songs in downloads that are running, by id. */
+  downloading: Record<string, TrackDownload>;
   /** The last save that stopped early, in words. */
   problem: string | null;
 }
@@ -115,6 +123,7 @@ export class OfflineStore {
   private dir: string | null = null;
   private index: OfflineIndex = emptyIndex();
   private progress: Record<string, OfflineProgress> = {};
+  private downloading: Record<string, TrackDownload> = {};
   private problem: string | null = null;
   private freeBytes: number | null = null;
   private jobs: Promise<void> = Promise.resolve();
@@ -123,13 +132,27 @@ export class OfflineStore {
   constructor(
     private readonly root: string,
     private readonly onChange: () => void,
+    /** A song’s download moved on (often: throttle it). */
+    private readonly onTrackProgress: () => void = () => undefined,
   ) {}
+
+  /** Songs in downloads that are running, by id. */
+  trackProgress(): Record<string, TrackDownload> {
+    return { ...this.downloading };
+  }
+
+  private setTrack(id: string, value: TrackDownload | null): void {
+    if (value) this.downloading[id] = value;
+    else delete this.downloading[id];
+    this.onTrackProgress();
+  }
 
   /** Switches to the downloads of another server (or none). */
   useServer(origin: string | null): void {
     this.abort.abort();
     this.abort = new AbortController();
     this.progress = {};
+    this.downloading = {};
     this.problem = null;
     this.dir = origin ? join(this.root, hash(origin)) : null;
     this.index = emptyIndex();
@@ -154,6 +177,7 @@ export class OfflineStore {
       freeBytes: this.freeBytes,
       folder: this.dir,
       progress: { ...this.progress },
+      downloading: { ...this.downloading },
       problem: this.problem,
     };
   }
@@ -189,6 +213,8 @@ export class OfflineStore {
     this.abort.abort();
     this.abort = new AbortController();
     this.progress = {};
+    this.downloading = {};
+    this.onTrackProgress();
     if (this.dir) await rm(this.dir, { recursive: true, force: true });
     const user = this.index.user;
     this.index = { ...emptyIndex(), user };
@@ -257,17 +283,24 @@ export class OfflineStore {
     const byId = new Map(request.tracks.map((t) => [t.id.toLowerCase(), t]));
     const progress: OfflineProgress = { done: 0, total: plan.download.length, failed: 0 };
     this.progress[key] = progress;
+    for (const id of plan.download) this.downloading[id] = { waiting: true, fraction: null };
+    this.onTrackProgress();
     this.onChange();
     await this.saveArtwork(request.artworkUrl, fetch, signal);
 
     for (const id of plan.download) {
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        for (const left of plan.download) delete this.downloading[left];
+        this.onTrackProgress();
+        return;
+      }
       await this.refreshFreeSpace();
       if (this.freeBytes !== null && this.freeBytes < MIN_FREE_BYTES) {
         throw new Error("There isn’t enough free disk space for more downloads.");
       }
       const track = byId.get(id);
       const ok = track ? await this.saveTrack(track, request, fetch, signal) : false;
+      this.setTrack(id, null);
       if (ok) progress.done += 1;
       else progress.failed += 1;
       this.onChange();
@@ -287,6 +320,14 @@ export class OfflineStore {
         response.body.resume();
         return false;
       }
+      // How much has arrived, for the ring next to the song (unknown when the server doesn’t say the size).
+      const total = Number(headerValue(response.headers, "content-length")) || 0;
+      let received = 0;
+      this.setTrack(id, { waiting: false, fraction: total ? 0 : null });
+      response.body.on("data", (chunk: Buffer) => {
+        received += chunk.length;
+        if (total) this.setTrack(id, { waiting: false, fraction: Math.min(1, received / total) });
+      });
       await pipeline(response.body, createWriteStream(temp), { signal });
       await rename(temp, join(this.dir, "tracks", id));
       const size = (await stat(join(this.dir, "tracks", id))).size;

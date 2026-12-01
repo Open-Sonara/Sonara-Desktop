@@ -746,7 +746,7 @@ test("shows what's playing on Discord when that's turned on, and clears it when 
 
     await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
     await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
-    await expect.poll(() => activities().at(-1)).toMatchObject({ type: 2, status_display_type: 2, details: "Night Drive", state: "Aurora Lane", assets: { large_text: "City Lights" } });
+    await expect.poll(() => activities().at(-1)).toMatchObject({ type: 2, status_display_type: 2, details: "Night Drive by Aurora Lane", state: "City Lights", assets: { large_text: "City Lights" } });
     expect(activities().at(-1)?.timestamps).toBeTruthy();
 
     await window.getByRole("contentinfo", { name: "Player" }).getByRole("button", { name: "Pause", exact: true }).click();
@@ -755,6 +755,51 @@ test("shows what's playing on Discord when that's turned on, and clears it when 
     await app.close();
     await server.close();
     await new Promise<void>((done) => discord.close(() => done()));
+  }
+});
+
+test("a downloaded playlist downloads a song added to it, with a ring in place of its number, then marks it downloaded", async () => {
+  test.setTimeout(120_000);
+  const server = await startFakeSonara(0, { audioSeconds: 30, slowAudioMs: 40 });
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    const library = window.getByRole("complementary", { name: "Your Library" });
+    await library.getByRole("button", { name: "Create" }).click();
+    await window.getByRole("menuitem", { name: "Playlist" }).click();
+    await window.getByRole("dialog").getByLabel("Name").fill("Offline mix");
+    await window.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+    await expect(window.getByRole("heading", { name: "Offline mix", level: 1 })).toBeVisible();
+    const addToMix = async (title: string) => {
+      await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+      await window.getByRole("table", { name: "Songs on City Lights" }).getByText(title, { exact: true }).click({ button: "right" });
+      // The keyboard opens the submenu even when the pointer is already where it would be.
+      await window.getByRole("menuitem", { name: "Add to playlist" }).press("ArrowRight");
+      await window.getByRole("menuitem", { name: "Offline mix" }).press("Enter");
+      await expect.poll(() => server.playlistTitles("Offline mix")).toContain(title);
+    };
+    await addToMix("Night Drive");
+    await library.getByRole("link", { name: /Offline mix/ }).click();
+    const songs = window.getByRole("table", { name: "Songs in Offline mix" });
+    const row = (title: string) => songs.locator('[role="row"][aria-selected]').filter({ hasText: title });
+
+    // Downloading the playlist: the song's number gives way to a ring until it's done.
+    await window.getByRole("button", { name: "Download Offline mix" }).click();
+    await expect(row("Night Drive").getByRole("img", { name: /^Downloading/ })).toBeVisible();
+    await expect(row("Night Drive").getByRole("img", { name: "Downloaded" })).toBeVisible({ timeout: 30_000 });
+    await expect(row("Night Drive").getByRole("img", { name: /^Downloading/ })).toHaveCount(0);
+    await expect(row("Night Drive")).toContainText("1");
+
+    // A song added later downloads by itself.
+    await addToMix("Neon Rain");
+    await library.getByRole("link", { name: /Offline mix/ }).click();
+    await expect(row("Neon Rain").getByRole("img", { name: /^(Downloading|Waiting to download)/ })).toBeVisible({ timeout: 15_000 });
+    await expect(row("Neon Rain").getByRole("img", { name: "Downloaded" })).toBeVisible({ timeout: 30_000 });
+    // Explicit songs say so next to the artist.
+    await expect(row("Neon Rain").getByLabel("Explicit")).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
   }
 });
 

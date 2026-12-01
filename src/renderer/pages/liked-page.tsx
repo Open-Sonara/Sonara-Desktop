@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import type { ApiTrack } from "@/lib/api/types";
 import { Heart } from "lucide-react";
 import { ActionRow, CollectionHeader, Dot, Page, PageError, PageSkeleton } from "@/components/page";
 import { ListFilter } from "@/components/list-filter";
@@ -8,6 +9,7 @@ import { TrackList } from "@/components/track-list";
 import { Button } from "@/components/ui";
 import { EntryMoreButton } from "@/features/library/library-entry";
 import { DownloadButton } from "@/features/offline/download-button";
+import { useKeepDownloadInStep } from "@/features/offline/keep-in-step";
 import { playTracks } from "@/features/player/actions";
 import { favoritesApi } from "@/lib/api/endpoints";
 import { queryKeys } from "@/lib/api/query-keys";
@@ -24,6 +26,11 @@ export function LikedPage() {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor ?? null,
   });
+  const allTracks = useMemo(
+    () => (liked.data && !liked.hasNextPage ? (liked.data.pages.flatMap((p) => p.items.map((i) => i.track)).filter(Boolean) as ApiTrack[]) : null),
+    [liked.data, liked.hasNextPage],
+  );
+  useKeepDownloadInStep("liked", null, "Liked Songs", null, allTracks);
   const { playing, current, toggle } = useCollectionPlaying("liked", null);
   const [filter, setFilter] = useState("");
   if (liked.isPending) return <PageSkeleton />;

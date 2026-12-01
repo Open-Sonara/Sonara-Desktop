@@ -84,8 +84,10 @@ export function buildActivity(state: PresenceState | null, now = Date.now()): Re
     type: 2, // Listening
     // The member list and the short status show the song (“♫ Midnight Drive”) instead of the app’s name.
     status_display_type: 2, // Details
-    details: line(state.title, "A song"),
-    state: line(state.artist, "Unknown artist"),
+    // The first line is what the member list shows: “Wither by As We Burn”. The album goes under it (the artist
+    // when there’s no album).
+    details: line(state.artist ? `${state.title} by ${state.artist}` : state.title, "A song"),
+    state: line(state.album ?? state.artist, "Sonara"),
     assets: { large_image: SONARA_ICON, large_text: line(state.album ?? "Sonara", "Sonara") },
   };
   if (state.positionMs !== null && state.durationMs) {

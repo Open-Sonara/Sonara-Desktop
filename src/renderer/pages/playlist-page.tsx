@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CoverGrid } from "@/components/artwork";
 import { ActionRow, CollectionHeader, Dot, Page, PageError, PageSkeleton } from "@/components/page";
@@ -13,6 +13,7 @@ import { EntryMoreButton, SaveToLibraryButton } from "@/features/library/library
 import { PlaylistDetailsDialog } from "@/features/library/playlist-details-dialog";
 import { PlaylistFinder } from "@/features/library/playlist-finder";
 import { DownloadButton } from "@/features/offline/download-button";
+import { useKeepDownloadInStep } from "@/features/offline/keep-in-step";
 import { playTracks } from "@/features/player/actions";
 import { moveSongs, removeSongs } from "@/features/undo/playlist-changes";
 import { playlistsApi } from "@/lib/api/endpoints";
@@ -41,6 +42,12 @@ export function PlaylistPage({ id }: { id: string }) {
     refetchInterval: refresh,
     refetchOnWindowFocus: "always",
   });
+  // A downloaded playlist follows its songs: one added here (or anywhere) downloads, with a ring in place of its number.
+  const allTracks = useMemo(
+    () => (entries.data && !entries.hasNextPage ? (entries.data.pages.flatMap((page) => page.items.map((e) => e.track)).filter(Boolean) as ApiTrack[]) : null),
+    [entries.data, entries.hasNextPage],
+  );
+  useKeepDownloadInStep("playlist", id, playlist.data?.name ?? "", playlist.data ? (playlist.data.artwork_url ?? playlist.data.cover_urls[0] ?? null) : null, playlist.data ? allTracks : null);
   const { playing, current, toggle } = useCollectionPlaying("playlist", id);
   const [editing, setEditing] = useState(false);
   const [filter, setFilter] = useState("");

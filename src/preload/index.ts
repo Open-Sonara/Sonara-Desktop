@@ -36,6 +36,7 @@ if (window.location.protocol === "sonara-app:" && window.location.host === "app"
     offline: {
       state: () => ipcRenderer.invoke(Channels.offlineState),
       onChanged: (handler: (state: unknown) => void) => subscribe(Channels.offlineChanged, handler),
+      onProgress: (handler: (progress: unknown) => void) => subscribe(Channels.offlineProgress, handler),
       save: (request: unknown) => ipcRenderer.send(Channels.offlineSave, request),
       remove: (key: string) => ipcRenderer.invoke(Channels.offlineRemove, String(key)),
       clear: () => ipcRenderer.invoke(Channels.offlineClear),

@@ -32,8 +32,8 @@ describe("what Discord shows", () => {
     expect(buildActivity(playing, 1_000_000)).toEqual({
       type: 2,
       status_display_type: 2,
-      details: "Midnight Drive",
-      state: "Nova Lines",
+      details: "Midnight Drive by Nova Lines",
+      state: "Night Signals",
       assets: { large_image: SONARA_ICON, large_text: "Night Signals" },
       timestamps: { start: 938_000, end: 1_157_000 },
     });
@@ -47,7 +47,7 @@ describe("what Discord shows", () => {
   it("keeps each line between 2 and 128 characters", () => {
     const activity = buildActivity({ ...playing, title: "X", artist: null, album: null, positionMs: null });
     expect((activity?.details as string).length).toBe(2);
-    expect(activity?.state).toBe("Unknown artist");
+    expect(activity?.state).toBe("Sonara");
     expect(activity?.timestamps).toBeUndefined();
     expect((buildActivity({ ...playing, title: "a".repeat(300) })?.details as string).length).toBe(128);
   });
@@ -84,7 +84,7 @@ describe("the Discord connection", () => {
     presence.setEnabled(true);
     await expect.poll(() => discord.received.filter((f) => f.data?.cmd === "SET_ACTIVITY").length).toBe(1);
     expect(discord.received[0]).toMatchObject({ op: Op.Handshake, data: { client_id: "app-1" } });
-    expect(discord.received[1]?.data.args?.activity).toMatchObject({ details: "Midnight Drive", state: "Nova Lines" });
+    expect(discord.received[1]?.data.args?.activity).toMatchObject({ details: "Midnight Drive by Nova Lines", state: "Night Signals" });
     expect(statuses).toContain("connected");
 
     presence.update({ ...playing, playing: false });
