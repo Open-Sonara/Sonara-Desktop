@@ -4,6 +4,10 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-01
+
+The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
+
 ### Security
 - Downloads stay with the account that made them. Before, after signing out, songs downloaded on this computer could still be played, and someone else signing in to the same server saw and could play them (until they downloaded something themselves). Now the app asks the server whose session it has and opens downloads only for that account. Signed out, or as another person, they’re hidden and never played (songs stream from the server, which checks what that person may hear), and they’re back when their owner signs in again, also without a connection. Downloads already running stop when the account changes.
 
