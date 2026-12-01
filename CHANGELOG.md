@@ -4,6 +4,10 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-01
+
+The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
+
 ### Fixed
 - Lyrics in the middle: following the song scrolled the whole page a little along with the lyrics, cutting off the song’s name at the top and leaving a band at the bottom. Only the lyrics scroll now, the current line stays in the middle, and lines fade out at the top and bottom edges. Now Playing had the same problem and is fixed too.
 
