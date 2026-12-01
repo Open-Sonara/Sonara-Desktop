@@ -16,7 +16,11 @@ export interface AppPrefs {
   notifyTrackChange: boolean;
   /** The video button and "Watch video" for songs with a music video. */
   musicVideos: boolean;
+  /** Where the Lyrics button shows the lyrics: the side panel, or the middle (between Your Library and the side panel). */
+  lyricsPlace: LyricsPlace;
 }
+
+export type LyricsPlace = "panel" | "middle";
 
 interface AppPrefsStore extends AppPrefs {
   set: (patch: Partial<AppPrefs>) => void;
@@ -29,13 +33,14 @@ export const useAppPrefs = create<AppPrefsStore>()(
       compactLibrary: false,
       notifyTrackChange: false,
       musicVideos: true,
+      lyricsPlace: "panel",
       set: (patch) => set(patch),
     }),
     {
       name: "sonara.desktop.prefs",
       version: 1,
       storage: createJSONStorage(() => safeStorage),
-      partialize: ({ allowExplicit, compactLibrary, notifyTrackChange, musicVideos }) => ({ allowExplicit, compactLibrary, notifyTrackChange, musicVideos }),
+      partialize: ({ allowExplicit, compactLibrary, notifyTrackChange, musicVideos, lyricsPlace }) => ({ allowExplicit, compactLibrary, notifyTrackChange, musicVideos, lyricsPlace }),
     },
   ),
 );

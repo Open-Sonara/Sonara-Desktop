@@ -9,6 +9,7 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 - While a song downloads, a ring in place of its number fills as it arrives (an empty ring while it waits its turn); the number comes back when it’s done.
 - Next to the artist, songs show whether they’re downloaded, explicit and have a music video.
 - The Discord status shows the album cover, with Sonara’s icon as a small badge on it. Discord loads the cover from your Sonara server through the server’s signed public cover link, so it needs a server reachable from the internet over https, running a Sonara version with that link (the next server release); otherwise, or with **Show the album cover** off in Settings, Sonara’s icon shows as before.
+- Lyrics in the middle: the button at the top of the side panel’s lyrics moves them to the middle, big, over the cover’s colours, with Your Library and the side panel (now on the queue) still beside them. From then on the Lyrics button opens them there, and pressing it again goes back to the page you were on; the button at the top of the middle lyrics puts them back in the side panel. Settings → Lyrics has the same choice. Now Playing (cover and lyrics over the whole window) stays the third way.
 
 ### Changed
 - The Discord status says the song and its artist (“Wither by As We Burn”), which is what the member list shows; the album is the line under it.

@@ -10,7 +10,7 @@ import { Button, PageTitle } from "@/components/ui";
 import { desktop, openExternal, type DiscordStatus } from "@/desktop/api";
 import { useLoadedAppState } from "@/desktop/app-state";
 import { useDownloads } from "@/features/offline/use-offline";
-import { useAppPrefs } from "@/features/settings/app-prefs";
+import { useAppPrefs, type LyricsPlace } from "@/features/settings/app-prefs";
 import { Equalizer, Select } from "@/features/sound/equalizer";
 import { OutputSelect, useAudioOutputs } from "@/features/sound/output-select";
 import { videoPrefsKey } from "@/features/video/open-video";
@@ -323,8 +323,20 @@ function PlaybackSection() {
 
 function LyricsSection() {
   const { prefs, update, ready } = useLyricsPrefs();
+  const place = useAppPrefs((s) => s.lyricsPlace);
+  const setPrefs = useAppPrefs((s) => s.set);
   return (
-    <Section title="Lyrics" description="Saved to your account.">
+    <Section title="Lyrics" description="Saved to your account, except where the Lyrics button shows them (this computer’s choice).">
+      <SelectRow
+        label="The Lyrics button shows them"
+        description="In the middle, Your Library and the side panel (the queue, say) stay beside them. Now Playing, the button by the volume, shows them with the cover over the whole window."
+        value={place}
+        options={[
+          { value: "panel", label: "In the side panel" },
+          { value: "middle", label: "In the middle" },
+        ]}
+        onChange={(lyricsPlace) => setPrefs({ lyricsPlace: lyricsPlace as LyricsPlace })}
+      />
       <ToggleRow label="Light up each word" description="Where the lyrics have word timings." checked={prefs.word_highlight} disabled={!ready} onChange={(word_highlight) => update({ word_highlight })} />
       <ToggleRow
         label="Estimate words for line-timed lyrics"

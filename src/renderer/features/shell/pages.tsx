@@ -6,6 +6,8 @@ import { DownloadsPage } from "@/pages/downloads-page";
 import { HomePage } from "@/pages/home-page";
 import { LibraryPage } from "@/pages/library-page";
 import { LikedPage } from "@/pages/liked-page";
+import { LyricsPage } from "@/pages/lyrics-page";
+import { LYRICS_PATH } from "@/features/lyrics/lyrics-place";
 import { MixPage } from "@/pages/mix-page";
 import { PlaylistPage } from "@/pages/playlist-page";
 import { SearchPage } from "@/pages/search-page";
@@ -19,6 +21,7 @@ function route(pathname: string) {
   if (pathname === "/liked") return <LikedPage />;
   if (pathname === "/downloads") return <DownloadsPage />;
   if (pathname === "/settings") return <SettingsPage />;
+  if (pathname === LYRICS_PATH) return <LyricsPage />;
   let params = matchPath("/album/:id", pathname);
   if (params) return <AlbumPage key={params.id} id={params.id!} />;
   params = matchPath("/artist/:id", pathname);

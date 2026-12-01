@@ -9,7 +9,8 @@ import { SoundButton } from "@/features/sound/sound-button";
 import { openCurrentVideo, useCurrentVideoLink } from "@/features/video/open-video";
 import type { RepeatMode } from "@/lib/player/types";
 import { cn } from "@/lib/utils";
-import { Link } from "@/router";
+import { LYRICS_PATH, toggleLyrics } from "@/features/lyrics/lyrics-place";
+import { Link, splitPath, useLocation } from "@/router";
 import { useTrackLiked } from "@/stores/likes-store";
 import { selectCanNext, selectHasQueue, usePlayerStore } from "@/stores/player-store";
 import { useUiStore } from "@/stores/ui-store";
@@ -155,15 +156,16 @@ function Extras() {
   const panelOpen = useUiStore((s) => s.rightPanelOpen);
   const tab = useUiStore((s) => s.rightPanelTab);
   const toggle = useUiStore((s) => s.toggleRightPanel);
+  const onLyricsPage = splitPath(useLocation()).pathname === LYRICS_PATH;
   const fullScreen = useUiStore((s) => s.fullScreenPlayerOpen);
   const videoOpen = useVideoStore((s) => Boolean(s.active));
   const { link: videoLink } = useCurrentVideoLink();
   const musicVideos = useAppPrefs((s) => s.musicVideos);
-  const lyricsOn = panelOpen && tab === "lyrics";
+  const lyricsOn = onLyricsPage || (panelOpen && tab === "lyrics");
   const queueOn = panelOpen && tab === "queue";
   return (
     <div className="flex items-center justify-end gap-0.5">
-      <IconButton label="Lyrics" active={lyricsOn} aria-pressed={lyricsOn} size="sm" disabled={!track} onClick={() => toggle("lyrics")}>
+      <IconButton label="Lyrics" active={lyricsOn} aria-pressed={lyricsOn} size="sm" disabled={!track && !lyricsOn} onClick={toggleLyrics}>
         <MicVocal className="size-[18px]" aria-hidden />
       </IconButton>
       <IconButton label="Queue" active={queueOn} aria-pressed={queueOn} size="sm" onClick={() => toggle("queue")}>

@@ -1,5 +1,6 @@
-import { X } from "lucide-react";
+import { Columns3, X } from "lucide-react";
 import { IconButton } from "@/components/ui";
+import { showLyricsInMiddle } from "@/features/lyrics/lyrics-place";
 import { LyricsView } from "@/features/lyrics/lyrics-view";
 import { QueueView } from "@/features/queue/queue-view";
 import { VideoStage } from "@/features/video/video-stage";
@@ -35,6 +36,11 @@ export function RightPanel() {
             </button>
           ))}
         </div>
+        {shown === "lyrics" && (
+          <IconButton label="Show lyrics in the middle" tooltip="Show in the middle" size="sm" onClick={showLyricsInMiddle}>
+            <Columns3 className="size-4" aria-hidden />
+          </IconButton>
+        )}
         <IconButton label="Close the side panel" tooltip="Close" size="sm" onClick={close}>
           <X className="size-4" aria-hidden />
         </IconButton>

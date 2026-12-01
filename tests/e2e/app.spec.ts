@@ -49,7 +49,7 @@ test("plays an album through the proxy and shows its synced lyrics", async () =>
     expect(audio.src).toMatch(/^sonara-app:\/\/app\/api\/v1\/tracks\/.+\/stream/);
     await expect(window.getByRole("contentinfo", { name: "Player" }).getByText("Night Drive")).toBeVisible();
 
-    await window.getByRole("button", { name: "Lyrics" }).click();
+    await window.getByRole("button", { name: "Lyrics", exact: true }).click();
     await expect(window.getByRole("button", { name: "Headlights on the highway" })).toBeVisible();
     // One line at a time follows the music.
     await expect(window.locator("ol button[aria-current='true']")).toHaveCount(1);
@@ -682,6 +682,50 @@ test("changes a song's lyrics: ones found, ones written, then the song file's ag
     await window.getByRole("button", { name: "Change lyrics" }).click();
     await dialog.getByRole("button", { name: "Use the song file’s lyrics again" }).click();
     await expect(window.getByText("Headlights on the highway")).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("lyrics move to the middle with Your Library and the queue beside them, and the Lyrics button remembers where", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    const player = window.getByRole("contentinfo", { name: "Player" });
+    const lyricsButton = player.getByRole("button", { name: "Lyrics", exact: true });
+    const main = window.getByRole("main");
+    const side = window.getByRole("complementary", { name: "Side panel" });
+    await lyricsButton.click();
+    await expect(side.getByRole("button", { name: "Headlights on the highway" })).toBeVisible();
+
+    await side.getByRole("button", { name: "Show lyrics in the middle" }).click();
+    const middle = main.getByRole("region", { name: "Lyrics" });
+    await expect(middle.getByRole("button", { name: "Headlights on the highway" })).toBeVisible();
+    await expect(middle.getByRole("heading", { name: "Night Drive", level: 1 })).toBeVisible();
+    // Your Library and the side panel stay; the side panel shows the queue rather than the same lyrics twice.
+    await expect(window.getByRole("complementary", { name: "Your Library" })).toBeVisible();
+    await expect(side.getByRole("tab", { name: "Queue" })).toHaveAttribute("aria-selected", "true");
+    await expect(lyricsButton).toHaveAttribute("aria-pressed", "true");
+
+    // The Lyrics button goes back to the page before, and now opens the lyrics in the middle.
+    await lyricsButton.click();
+    await expect(main.getByRole("heading", { name: "City Lights", level: 1 })).toBeVisible();
+    await expect(lyricsButton).toHaveAttribute("aria-pressed", "false");
+    await lyricsButton.click();
+    await expect(middle.getByRole("button", { name: "Headlights on the highway" })).toBeVisible();
+    await expect(side.getByRole("tab", { name: "Queue" })).toHaveAttribute("aria-selected", "true");
+
+    // And back to the side panel, which the Lyrics button uses again.
+    await middle.getByRole("button", { name: "Show lyrics in the side panel" }).click();
+    await expect(side.getByRole("button", { name: "Headlights on the highway" })).toBeVisible();
+    await expect(main.getByRole("heading", { name: "City Lights", level: 1 })).toBeVisible();
+    await lyricsButton.click();
+    await expect(side).toHaveCount(0);
+    await expect(middle).toHaveCount(0);
   } finally {
     await app.close();
     await server.close();

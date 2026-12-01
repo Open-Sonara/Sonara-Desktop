@@ -38,21 +38,24 @@ function usePosition(remote: boolean): { seconds: number; playing: boolean } {
   return remote ? { seconds: remotePosition, playing: Boolean(remoteState?.playing) } : { seconds: local, playing: localPlaying };
 }
 
-// Text sizes for the listener's "Text size" choice (Large is the default), in the side panel and full screen.
+// Text sizes for the listener's "Text size" choice (Large is the default): in the side panel, in the middle and in
+// Now Playing.
 const LINE_SIZES = {
   panel: { s: "text-[1.05rem]", m: "text-[1.2rem]", l: "text-[1.35rem]", xl: "text-[1.6rem]" },
+  page: { s: "text-[1.5rem]", m: "text-[1.75rem]", l: "text-[2rem]", xl: "text-[2.4rem]" },
   full: { s: "text-[1.9rem]", m: "text-[2.2rem]", l: "text-[2.6rem]", xl: "text-[3.1rem]" },
 } as const;
 const PLAIN_SIZES = {
   panel: { s: "text-base", m: "text-[1.05rem]", l: "text-lg", xl: "text-xl" },
+  page: { s: "text-xl", m: "text-[1.35rem]", l: "text-2xl", xl: "text-[1.75rem]" },
   full: { s: "text-2xl", m: "text-[1.7rem]", l: "text-3xl", xl: "text-4xl" },
 } as const;
 
 /**
  * The playing song's lyrics: timed lines that follow the music (word by word where the lyrics have word timings),
- * select a line to jump there; plain lyrics as text. `size` picks the panel or the full-screen look.
+ * select a line to jump there; plain lyrics as text. `size` picks the side panel's, the middle's or Now Playing's look.
  */
-export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
+export function LyricsView({ size = "panel" }: { size?: "panel" | "page" | "full" }) {
   const { track, remote } = useDisplayedTrack();
   const trackId = track?.id ?? null;
   const { prefs } = useLyricsPrefs();
@@ -111,7 +114,7 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
     );
   }
 
-  const big = size === "full";
+  const big = size !== "panel";
   const centered = prefs.align === "center";
   const source = lyrics.data?.source ? LYRICS_SOURCE_LABELS[lyrics.data.source] : null;
   return (
@@ -119,7 +122,7 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
       ref={container}
       data-selectable
       onWheel={() => setManualUntil(Date.now() + 4000)}
-      className={cn("h-full overflow-y-auto", big ? "px-10 py-16" : "px-5 py-6")}
+      className={cn("h-full overflow-y-auto", size === "full" ? "px-10 py-16" : size === "page" ? "px-6 pb-[40vh] pt-8" : "px-5 py-6")}
     >
       {view === "plain" ? (
         <p className={cn("whitespace-pre-line font-semibold leading-relaxed", PLAIN_SIZES[size][prefs.size], centered && "text-center")}>{lyrics.data?.plain}</p>
