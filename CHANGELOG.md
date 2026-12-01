@@ -4,6 +4,10 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
+The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
+
 ### Added
 - An open playlist keeps itself up to date: songs that finish downloading into it show up without leaving the page (it checks every few seconds while something is on its way, otherwise every 10 seconds and when the window comes back to the front).
 - A playlist shows the songs it can’t play yet, greyed out in their place, with where they stand: not in your library, waiting to download, waiting for approval, downloading (with progress for downloads started into the playlist), adding to your library, couldn’t be downloaded. In a playlist you may edit, they can be removed.

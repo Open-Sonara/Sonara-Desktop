@@ -1,7 +1,7 @@
 {
   "name": "sonara-desktop",
   "productName": "Sonara",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Sonara for desktop: a music player for your Sonara server, with lyrics, Sonara Connect, downloads, media keys, a tray icon and taskbar controls.",
   "author": "Zoey Hart",
   "license": "AGPL-3.0-or-later",
