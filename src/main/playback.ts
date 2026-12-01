@@ -1,4 +1,5 @@
 import type { PlaybackState, PresenceState } from "../shared/ipc";
+import { publicImageUrl } from "./discord";
 
 const TEXT_LIMIT = 200;
 
@@ -32,7 +33,15 @@ function millis(value: unknown): number | null {
 export function parsePresence(raw: unknown): PresenceState | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  return { playing: r.playing === true, title: text(r.title), artist: text(r.artist), album: text(r.album), durationMs: millis(r.durationMs), positionMs: millis(r.positionMs) };
+  return {
+    playing: r.playing === true,
+    title: text(r.title),
+    artist: text(r.artist),
+    album: text(r.album),
+    durationMs: millis(r.durationMs),
+    positionMs: millis(r.positionMs),
+    imageUrl: publicImageUrl(r.imageUrl),
+  };
 }
 
 /** "Title — Artist", "Title", or null. */

@@ -41,6 +41,9 @@ describe("parseSettings", () => {
     expect(parseSettings({}).discordPresence).toBe(false);
     expect(parseSettings({ discordPresence: "yes" }).discordPresence).toBe(false);
     expect(parseSettings({ discordPresence: true }).discordPresence).toBe(true);
+    // The cover comes with it unless turned off.
+    expect(parseSettings({}).discordCover).toBe(true);
+    expect(parseSettings({ discordCover: false }).discordCover).toBe(false);
   });
 
   it("caps the zoom level", () => {

@@ -2,7 +2,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { ALBUM_ID, startFakeSonara, TOKEN, TRACK_IDS } from "./fake-sonara";
+import { ALBUM_ID, PUBLIC_COVER, startFakeSonara, TOKEN, TRACK_IDS } from "./fake-sonara";
 import { audioState, IN_BACKGROUND, launchApp, readJson, signIn } from "./fixtures";
 
 test("signs in with the app's own form; the token stays in the main process", async () => {
@@ -710,7 +710,7 @@ test("lyrics changed on the website show up when the app's window comes back to 
   }
 });
 
-test("shows what's playing on Discord when that's turned on, and clears it when paused", async () => {
+test("shows what's playing on Discord with its cover when that's turned on, and clears it when paused", async () => {
   // A stand-in for the Discord app on this computer, on a pipe of its own (never the real Discord).
   const pipe = process.platform === "win32" ? `\\\\?\\pipe\\sonara-e2e-discord-${process.pid}-${Date.now()}` : join(tmpdir(), `sonara-e2e-discord-${process.pid}-${Date.now()}`);
   const frames: { op: number; data: { cmd?: string; client_id?: string; args?: { activity: Record<string, unknown> | null } } }[] = [];
@@ -746,8 +746,16 @@ test("shows what's playing on Discord when that's turned on, and clears it when 
 
     await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
     await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
-    await expect.poll(() => activities().at(-1)).toMatchObject({ type: 2, status_display_type: 2, details: "Night Drive by Aurora Lane", state: "City Lights", assets: { large_text: "City Lights" } });
+    // The album cover by the server's public link, with Sonara's icon as a badge.
+    await expect
+      .poll(() => activities().at(-1))
+      .toMatchObject({ type: 2, status_display_type: 2, details: "Night Drive by Aurora Lane", state: "City Lights", assets: { large_image: PUBLIC_COVER, large_text: "City Lights", small_text: "Sonara" } });
     expect(activities().at(-1)?.timestamps).toBeTruthy();
+
+    // Without the cover, Sonara's icon again.
+    await window.goto("sonara-app://app/#/settings");
+    await window.getByRole("main").getByRole("switch", { name: "Show the album cover" }).click();
+    await expect.poll(() => (activities().at(-1)?.assets as { large_image?: string } | undefined)?.large_image).toMatch(/icon\.png$/);
 
     await window.getByRole("contentinfo", { name: "Player" }).getByRole("button", { name: "Pause", exact: true }).click();
     await expect.poll(() => activities().at(-1)).toBeNull();

@@ -76,7 +76,7 @@ export interface AppState {
   servers: SavedServer[];
   /** An address handed over by a `sonara://connect` link or the installer, waiting for the person to confirm. */
   prefill: string | null;
-  preferences: { closeToTray: boolean; openAtLogin: boolean; openAtLoginSupported: boolean; hardwareAcceleration: boolean; discordPresence: boolean };
+  preferences: { closeToTray: boolean; openAtLogin: boolean; openAtLoginSupported: boolean; hardwareAcceleration: boolean; discordPresence: boolean; discordCover: boolean };
   /** Showing what’s playing on Discord: offered when the app knows Sonara’s Discord application. */
   discord: { available: boolean; status: DiscordStatus };
   /** Hardware acceleration was changed since the app started: it applies after a restart. */
@@ -98,7 +98,7 @@ export interface PlaybackState {
 
 export type PlaybackCommand = "toggle" | "next" | "previous";
 
-export type AppPreference = "closeToTray" | "openAtLogin" | "hardwareAcceleration" | "discordPresence";
+export type AppPreference = "closeToTray" | "openAtLogin" | "hardwareAcceleration" | "discordPresence" | "discordCover";
 
 /** Where the Discord status stands: turned off, reaching Discord, shown, Discord not open on this computer… */
 export type DiscordStatus = "off" | "unavailable" | "connecting" | "connected" | "not-running" | "error";
@@ -112,4 +112,6 @@ export interface PresenceState {
   durationMs: number | null;
   /** Where the song was when this was sent (Discord counts on from there). */
   positionMs: number | null;
+  /** The cover as a public https link Discord can load (the server's signed cover link), or null for Sonara's icon. */
+  imageUrl: string | null;
 }

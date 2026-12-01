@@ -411,7 +411,7 @@ const DISCORD_STATUS: Record<DiscordStatus, string> = {
   error: "Discord didn’t accept the status.",
 };
 
-/** Showing what’s playing on Discord ("Listening to Sonara"), through the Discord app on this computer. */
+/** Showing what’s playing on Discord ("Song by Artist"), through the Discord app on this computer. */
 function DiscordSection() {
   const state = useLoadedAppState();
   if (!state.discord.available) return null;
@@ -420,7 +420,7 @@ function DiscordSection() {
     <Section title="Discord">
       <ToggleRow
         label="Show what you’re listening to on Discord"
-        description="Your Discord status says “Listening to Sonara” with the song, its artist and how far along it is, also for music you play on your other devices (the website too) while Sonara runs here. Needs the Discord app on this computer."
+        description="Your Discord status shows the song, its artist, its album and how far along it is, also for music you play on your other devices (the website too) while Sonara runs here. Needs the Discord app on this computer."
         checked={state.preferences.discordPresence}
         onChange={(value) => void desktop().setPreference("discordPresence", value)}
       />
@@ -429,6 +429,13 @@ function DiscordSection() {
           {status}
         </p>
       )}
+      <ToggleRow
+        label="Show the album cover"
+        description="Discord loads the cover from your Sonara server, so this needs a server people can reach from the internet over https; the picture’s link includes the server’s address. Otherwise Sonara’s icon shows."
+        checked={state.preferences.discordCover}
+        disabled={!state.preferences.discordPresence}
+        onChange={(value) => void desktop().setPreference("discordCover", value)}
+      />
     </Section>
   );
 }

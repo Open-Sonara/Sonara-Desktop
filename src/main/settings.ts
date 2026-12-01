@@ -26,6 +26,8 @@ export interface Settings {
   hardwareAcceleration: boolean;
   /** Show what’s playing on Discord (off unless turned on: it shares what the person listens to). */
   discordPresence: boolean;
+  /** Show the album cover in the Discord status (Discord loads it from the server's public cover link). */
+  discordCover: boolean;
 }
 
 export const MAX_SERVERS = 20;
@@ -40,6 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   zoomLevel: 0,
   hardwareAcceleration: true,
   discordPresence: false,
+  discordCover: true,
 };
 
 /** An http(s) origin exactly as `URL.origin` writes it, or null. */
@@ -99,6 +102,7 @@ export function parseSettings(raw: unknown): Settings {
     zoomLevel: zoom,
     hardwareAcceleration: r.hardwareAcceleration !== false,
     discordPresence: r.discordPresence === true,
+    discordCover: r.discordCover !== false,
   };
 }
 

@@ -61,8 +61,40 @@ export function decodeFrames(buffer: Buffer): { frames: { op: number; data: unkn
   return { frames, rest: buffer.subarray(offset) };
 }
 
-/** The picture next to the status: Sonara’s icon (Discord takes public image addresses; covers on a person’s own server aren’t public). */
+/** Sonara’s icon: the picture when there’s no cover, and the small badge on a cover. */
 export const SONARA_ICON = "https://raw.githubusercontent.com/Open-Sonara/Sonara-Desktop/main/build/icon.png";
+
+/** Discord takes image addresses of up to 256 characters. */
+const IMAGE_URL_LIMIT = 256;
+
+/** Host names only this computer or its own network can reach (Discord's image proxy, on the internet, can't). */
+const LOCAL_SUFFIXES = [".localhost", ".local", ".lan", ".home", ".internal", ".intranet", ".corp", ".home.arpa"];
+
+function privateIPv4(host: string): boolean {
+  const parts = host.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b] = parts as [number, number, number, number];
+  return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
+}
+
+/**
+ * A cover address Discord can load: https, a public host name or address (not this computer or a home network), no
+ * user name or password, short enough. Anything else gives null, and Sonara’s icon shows instead.
+ */
+export function publicImageUrl(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > IMAGE_URL_LIMIT) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username || url.password) return null;
+  const host = url.hostname.toLowerCase();
+  // IPv6 addresses are left out: the ones a home server has are rarely reachable from outside.
+  if (!host.includes(".") || host.startsWith("[") || host === "localhost" || LOCAL_SUFFIXES.some((s) => host.endsWith(s)) || privateIPv4(host)) return null;
+  return url.href.length <= IMAGE_URL_LIMIT ? url.href : null;
+}
 
 /** Pads a one-character line (invisible). */
 const ZERO_WIDTH_SPACE = String.fromCharCode(0x200b);
@@ -88,7 +120,10 @@ export function buildActivity(state: PresenceState | null, now = Date.now()): Re
     // when there’s no album).
     details: line(state.artist ? `${state.title} by ${state.artist}` : state.title, "A song"),
     state: line(state.album ?? state.artist, "Sonara"),
-    assets: { large_image: SONARA_ICON, large_text: line(state.album ?? "Sonara", "Sonara") },
+    // The album cover when there's one Discord can load, with Sonara's icon as a badge on it; otherwise the icon.
+    assets: state.imageUrl
+      ? { large_image: state.imageUrl, large_text: line(state.album ?? state.title, "Sonara"), small_image: SONARA_ICON, small_text: "Sonara" }
+      : { large_image: SONARA_ICON, large_text: line(state.album ?? "Sonara", "Sonara") },
   };
   if (state.positionMs !== null && state.durationMs) {
     const start = now - Math.max(0, state.positionMs);

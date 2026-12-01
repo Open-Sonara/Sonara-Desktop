@@ -161,6 +161,7 @@ export class DesktopApp {
         openAtLoginSupported: app.isPackaged,
         hardwareAcceleration: settings.hardwareAcceleration,
         discordPresence: settings.discordPresence,
+        discordCover: settings.discordCover,
       },
       discord: { available: Boolean(discordAppId()), status: this.discord?.status ?? "off" },
       restartNeeded: settings.hardwareAcceleration !== this.startedWithAcceleration,
@@ -492,6 +493,8 @@ export class DesktopApp {
       this.store.update((s) => ({ ...s, discordPresence: value }));
       this.discord?.setEnabled(value);
     }
+    // The player sends the status again with or without the cover once it sees the change.
+    if (name === "discordCover") this.store.update((s) => ({ ...s, discordCover: value }));
     this.refreshTray();
     this.emitChanged();
   }
@@ -680,12 +683,15 @@ export class DesktopApp {
       return this.appState();
     });
     handle(Channels.setPreference, (name, value) => {
-      if ((name === "closeToTray" || name === "openAtLogin" || name === "hardwareAcceleration" || name === "discordPresence") && typeof value === "boolean") this.setPreference(name, value);
+      if ((name === "closeToTray" || name === "openAtLogin" || name === "hardwareAcceleration" || name === "discordPresence" || name === "discordCover") && typeof value === "boolean") this.setPreference(name, value);
       return this.appState();
     });
     on(Channels.checkForUpdates, () => this.updater.check(true));
     on(Channels.setPlayback, (raw) => this.setPlayback(parsePlayback(raw)));
-    on(Channels.setPresence, (raw) => this.discord?.update(parsePresence(raw)));
+    on(Channels.setPresence, (raw) => {
+      const presence = parsePresence(raw);
+      this.discord?.update(presence && !this.store.get().discordCover ? { ...presence, imageUrl: null } : presence);
+    });
     on(Channels.openExternal, (url) => {
       if (typeof url === "string") this.openExternal(url);
     });

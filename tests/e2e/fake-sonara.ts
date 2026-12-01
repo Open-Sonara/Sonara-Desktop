@@ -11,6 +11,10 @@ const USER_ID = "11111111-1111-4111-8111-111111111111";
 export const ALBUM_ID = "22222222-2222-4222-8222-222222222222";
 const ARTIST = { id: "33333333-3333-4333-8333-333333333333", name: "Aurora Lane" };
 export const TRACK_IDS = ["44444444-4444-4444-8444-444444444441", "44444444-4444-4444-8444-444444444442"];
+/** The album cover (a one-pixel PNG), and the public link the server hands out for it (the Discord status uses it). */
+const ARTWORK_ID = "55555555-5555-4555-8555-555555555555";
+const COVER_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+export const PUBLIC_COVER = `https://covers.example.com/api/v1/public/artwork/${ARTWORK_ID}?sig=e2e`;
 
 function wav(seconds: number, rate = 8000): Buffer {
   const samples = rate * seconds;
@@ -46,7 +50,7 @@ const track = (id: string, n: number) => ({
   year: 2026,
   explicit: n === 2,
   version_tags: [],
-  artwork_url: null,
+  artwork_url: `/api/v1/artwork/${ARTWORK_ID}`,
   stream_url: `/api/v1/tracks/${id}/stream`,
   added_at: "2026-11-01T00:00:00Z",
   format: null,
@@ -306,6 +310,11 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     if (!authorized) return json(res, 401, { error: { code: "not_authenticated", message: "Sign in first." } });
 
     if (path === "/api/v1/auth/me") return json(res, 200, { ...session, preferences });
+    if (path === `/api/v1/artwork/${ARTWORK_ID}`) {
+      res.writeHead(200, { "content-type": "image/png", "content-length": COVER_PNG.length });
+      return res.end(COVER_PNG);
+    }
+    if (path === `/api/v1/artwork/${ARTWORK_ID}/public-link`) return json(res, 200, { url: PUBLIC_COVER, absolute: true });
     if (path === "/api/v1/me/preferences" && req.method === "PUT") {
       preferences = { ...preferences, ...(JSON.parse(body || "{}") as Partial<typeof preferences>) };
       return json(res, 200, preferences);
@@ -455,7 +464,7 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
         compilation: false,
         track_count: 2,
         duration_ms: 40_000,
-        artwork_url: null,
+        artwork_url: `/api/v1/artwork/${ARTWORK_ID}`,
         added_at: "2026-11-01T00:00:00Z",
         release_date: "2026-11-01",
         label: null,

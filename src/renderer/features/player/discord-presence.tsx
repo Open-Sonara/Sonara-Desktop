@@ -1,8 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useDisplayedTrack, useRemoteState } from "@/components/connect/use-remote";
 import { desktop } from "@/desktop/api";
 import { useLoadedAppState } from "@/desktop/app-state";
+import { artworkApi } from "@/lib/api/endpoints";
 import { interpolatePosition } from "@/lib/connect/protocol";
+import { absoluteCoverLink, artworkIdOf } from "./discord-cover";
 import { artistNames } from "@/lib/player/types";
 import { selectRemoteState, useConnectStore } from "@/stores/connect-store";
 import { usePlayerStore } from "@/stores/player-store";
@@ -32,6 +35,18 @@ export function DiscordPresenceReporter() {
   const remoteAt = useConnectStore((s) => s.stateAt);
   const playing = remote ? Boolean(remoteState?.playing) : localPlaying;
   const isRemote = Boolean(remote);
+  // The cover goes by the server's signed public link (it doesn't change, so it's asked for once per cover). Older
+  // servers don't have that link (404), and Sonara's icon stays.
+  const artworkId = enabled && state.preferences.discordCover ? artworkIdOf(track?.artwork_url) : null;
+  const coverLink = useQuery({
+    queryKey: ["artwork-public-link", artworkId],
+    queryFn: () => artworkApi.publicLink(artworkId!),
+    enabled: Boolean(artworkId),
+    staleTime: Infinity,
+    gcTime: 60 * 60_000,
+    retry: false,
+  });
+  const imageUrl = artworkId ? absoluteCoverLink(coverLink.data, state.server?.origin) : null;
 
   useEffect(() => {
     if (!enabled) return;
@@ -45,6 +60,7 @@ export function DiscordPresenceReporter() {
               album: track.album?.title ?? null,
               durationMs: track.duration_ms || null,
               positionMs: positionNow(isRemote),
+              imageUrl,
             }
           : null,
       );
@@ -52,7 +68,7 @@ export function DiscordPresenceReporter() {
     if (!playing) return;
     const timer = window.setInterval(send, RESYNC_MS);
     return () => window.clearInterval(timer);
-  }, [enabled, track, playing, seek, isRemote, remoteAt]);
+  }, [enabled, track, playing, seek, isRemote, remoteAt, imageUrl]);
 
   return null;
 }
