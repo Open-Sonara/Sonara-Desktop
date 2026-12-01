@@ -32,6 +32,37 @@ export function recordChange(label: string, undo: () => Promise<void>, redo: () 
   if (notify) toast.success(label, { action: { label: "Undo", onClick: () => void undoStep(step.id) } });
 }
 
+/**
+ * Makes a change that can be undone. It's in the history from the start, and it runs in turn with undo and redo, so a
+ * Ctrl+Z pressed while it still waits for the server takes back this change once it's done (not the one before).
+ * `run` may return the label to show instead (with the real count, say), or null when nothing changed (then nothing
+ * is recorded). With `notify`, a toast says what was done, with an Undo button. Throws when `run` fails.
+ */
+export async function change(
+  label: string,
+  run: () => Promise<string | null | void>,
+  undo: () => Promise<void>,
+  redo: () => Promise<void>,
+  { notify = false } = {},
+): Promise<boolean> {
+  const step = history.record(label, undo, redo);
+  let recorded = true;
+  await inTurn(async () => {
+    try {
+      const outcome = await run();
+      if (outcome === null) {
+        history.forget(step);
+        recorded = false;
+      } else if (typeof outcome === "string") step.label = outcome;
+    } catch (error) {
+      history.forget(step);
+      throw error;
+    }
+  });
+  if (recorded && notify) toast.success(step.label, { action: { label: "Undo", onClick: () => void undoStep(step.id) } });
+  return recorded;
+}
+
 async function perform(step: UndoStep, direction: "undo" | "redo"): Promise<void> {
   try {
     await (direction === "undo" ? step.undo() : step.redo());

@@ -12,7 +12,7 @@ import { PlaylistDetailsDialog } from "@/features/library/playlist-details-dialo
 import { PlaylistFinder } from "@/features/library/playlist-finder";
 import { DownloadButton } from "@/features/offline/download-button";
 import { playTracks } from "@/features/player/actions";
-import { recordMoved, recordRemoved } from "@/features/undo/playlist-changes";
+import { moveSongs, removeSongs } from "@/features/undo/playlist-changes";
 import { playlistsApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/query-keys";
@@ -69,9 +69,7 @@ export function PlaylistPage({ id }: { id: string }) {
       return { ...data, pages: data.pages.map((page, i) => ({ ...page, items: i === 0 ? all : [] })) };
     });
     try {
-      const saved = await playlistsApi.reorder(id, { entry_ids: moving.map((e) => e.id), ...anchor, expected_version: p.version });
-      queryClient.setQueryData(queryKeys.playlist(id), saved);
-      recordMoved(queryClient, { id, name: p.name }, before, [...ids], anchor);
+      await moveSongs(queryClient, { id, name: p.name, version: p.version }, before, [...ids], anchor);
     } catch (error) {
       toast.error(errorMessage(error, moving.length === 1 ? "Couldn’t move the song." : "Couldn’t move the songs."));
       await queryClient.invalidateQueries({ queryKey: queryKeys.playlist(id) });
@@ -81,12 +79,7 @@ export function PlaylistPage({ id }: { id: string }) {
   const remove = async (removing: PlaylistEntry[]) => {
     if (removing.length === 0) return;
     try {
-      await playlistsApi.removeEntries(
-        id,
-        removing.map((e) => e.id),
-      );
-      await queryClient.invalidateQueries({ queryKey: queryKeys.playlist(id) });
-      recordRemoved(queryClient, { id, name: p.name }, loaded, removing);
+      await removeSongs(queryClient, { id, name: p.name }, loaded, removing);
     } catch (error) {
       toast.error(errorMessage(error, removing.length === 1 ? "Couldn’t remove it from the playlist." : "Couldn’t remove them from the playlist."));
     }

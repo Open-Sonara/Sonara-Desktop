@@ -1,8 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { favoritesApi, playlistsApi, radioApi } from "@/lib/api/endpoints";
+import { favoritesApi, radioApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
-import { queryKeys } from "@/lib/api/query-keys";
 import type { ApiTrack } from "@/lib/api/types";
 import { preparePlayback, toPlayerTrack } from "@/lib/library/track-mapping";
 import type { PlaybackContext, Track } from "@/lib/player/types";
@@ -12,9 +11,9 @@ import { selectRemoteDevice, selectRemoteState, useConnectStore } from "@/stores
 import { sendRemoteCommand } from "@/components/connect/use-remote";
 import { radioContext } from "@/lib/discovery/discovery";
 import { useAppPrefs, withoutExplicit } from "@/features/settings/app-prefs";
-import { recordAdded } from "@/features/undo/playlist-changes";
+import { addSongs } from "@/features/undo/playlist-changes";
 import { changeQueue } from "@/features/undo/queue-changes";
-import { recordChange } from "@/features/undo/undo";
+import { change } from "@/features/undo/undo";
 
 /**
  * Plays a list of tracks from `startIndex`. Tracks that can't play are left out, and explicit ones when this
@@ -73,19 +72,18 @@ export async function setLiked(trackId: string, liked: boolean, title?: string):
 export async function setLikedMany(tracks: { id: string; title?: string }[], liked: boolean, { notify = false } = {}): Promise<void> {
   const ids = tracks.map((t) => t.id);
   if (ids.length === 0) return;
+  const what = songs(ids.length, tracks[0]?.title);
   try {
-    await saveLiked(ids, liked);
+    await change(
+      liked ? `Saved ${what} to Liked Songs` : `Removed ${what} from Liked Songs`,
+      () => saveLiked(ids, liked),
+      () => saveLiked(ids, !liked),
+      () => saveLiked(ids, liked),
+      { notify },
+    );
   } catch (error) {
     toast.error(errorMessage(error, liked ? "Couldn’t add it to Liked Songs." : "Couldn’t remove it from Liked Songs."));
-    return;
   }
-  const what = songs(ids.length, tracks[0]?.title);
-  recordChange(
-    liked ? `Saved ${what} to Liked Songs` : `Removed ${what} from Liked Songs`,
-    () => saveLiked(ids, !liked),
-    () => saveLiked(ids, liked),
-    { notify },
-  );
 }
 
 /** Turns the volume up or down by `delta` (0–1), on the device that plays (this one, or the one it controls). */
@@ -107,16 +105,7 @@ export function changeVolume(delta: number): void {
  */
 export async function addToPlaylist(playlistId: string, playlistName: string, trackIds: string[], queryClient?: QueryClient): Promise<void> {
   try {
-    const result = await playlistsApi.addTracks(playlistId, { track_ids: trackIds });
-    const added = (result as { added?: number }).added ?? trackIds.length;
-    if (added === 0) toast.success(`Already in ${playlistName}`);
-    else if (result.entry_ids?.length) recordAdded(queryClient, { id: playlistId, name: playlistName }, trackIds, result.entry_ids, true);
-    else toast.success(`Added to ${playlistName}`);
-    if (queryClient && added > 0) {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.playlist(playlistId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.playlists });
-      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
-    }
+    await addSongs(queryClient, { id: playlistId, name: playlistName }, trackIds);
   } catch (error) {
     toast.error(errorMessage(error, `Couldn’t add to ${playlistName}.`));
   }

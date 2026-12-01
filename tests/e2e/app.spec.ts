@@ -542,7 +542,8 @@ test("selects songs coming up in the queue to play them next or remove them", as
 });
 
 test("undo and redo: songs added to and removed from a playlist, a move, a like, a cleared queue", async () => {
-  const server = await startFakeSonara();
+  // Changes take a moment to save, as on a slower machine: Ctrl+Z and Ctrl+Y right after them still act on them.
+  const server = await startFakeSonara(0, { writeDelayMs: 400 });
   const { app, window } = await launchApp();
   try {
     await signIn(window, server.origin);

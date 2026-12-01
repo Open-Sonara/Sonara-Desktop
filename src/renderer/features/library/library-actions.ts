@@ -6,7 +6,7 @@ import { errorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { LibraryEntry, LibraryMove } from "@/lib/api/types";
 import { navigate } from "@/router";
-import { recordChange } from "@/features/undo/undo";
+import { change } from "@/features/undo/undo";
 
 /** Everything that shows Your Library (the sidebar, the library page, Home's recent tiles) refreshes after a change. */
 export async function refreshLibrary(queryClient: QueryClient): Promise<void> {
@@ -70,24 +70,29 @@ export async function deleteEntry(queryClient: QueryClient, entry: LibraryEntry)
 /** Unsaves an album, artist or shared playlist (nothing is deleted from the server's library). */
 /** Removes an entry from Your Library; the toast’s Undo (or Ctrl+Z) adds it back (a divider isn’t undone). */
 export async function removeFromLibrary(queryClient: QueryClient, entry: LibraryEntry): Promise<void> {
-  const done = await attempt(() => workspaceApi.removeItem(entry.key), "Couldn’t remove it from Your Library.", queryClient);
-  if (done === null) return;
   if (entry.kind === "divider") {
-    toast.success("Divider removed");
+    const done = await attempt(() => workspaceApi.removeItem(entry.key), "Couldn’t remove it from Your Library.", queryClient);
+    if (done !== null) toast.success("Divider removed");
     return;
   }
-  recordChange(
-    `Removed ${entry.title} from Your Library`,
-    async () => {
-      await workspaceApi.addItem(entry.key);
-      await refreshLibrary(queryClient);
-    },
-    async () => {
-      await workspaceApi.removeItem(entry.key);
-      await refreshLibrary(queryClient);
-    },
-    { notify: true },
-  );
+  const remove = async () => {
+    await workspaceApi.removeItem(entry.key);
+    await refreshLibrary(queryClient);
+  };
+  try {
+    await change(
+      `Removed ${entry.title} from Your Library`,
+      remove,
+      async () => {
+        await workspaceApi.addItem(entry.key);
+        await refreshLibrary(queryClient);
+      },
+      remove,
+      { notify: true },
+    );
+  } catch (error) {
+    toast.error(errorMessage(error, "Couldn’t remove it from Your Library."));
+  }
 }
 
 export async function addToLibrary(queryClient: QueryClient, key: string, title: string): Promise<void> {

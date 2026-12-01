@@ -192,6 +192,8 @@ function readBody(req: IncomingMessage): Promise<string> {
 export interface FakeSonaraOptions {
   /** Serve every song as a WAV this long at CD sample rate (big enough that the app reads it while it plays). */
   audioSeconds?: number;
+  /** Answer changes (anything but GET) this much later, like a slower server or machine (the change is made at once). */
+  writeDelayMs?: number;
 }
 
 export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {}): Promise<FakeSonara> {
@@ -233,6 +235,14 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     write();
   };
   const server: Server = createServer(async (req, res) => {
+    if (options.writeDelayMs && req.method !== "GET") {
+      // The change is made at once; its answer arrives later.
+      const end = res.end.bind(res) as (...args: unknown[]) => ServerResponse;
+      res.end = ((...args: unknown[]) => {
+        setTimeout(() => end(...args), options.writeDelayMs);
+        return res;
+      }) as typeof res.end;
+    }
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     const authorized = req.headers.authorization === `Bearer ${TOKEN}`;

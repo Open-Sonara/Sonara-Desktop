@@ -2,7 +2,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { playlistsApi } from "@/lib/api/endpoints";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { PlaylistEntry } from "@/lib/api/types";
-import { recordChange } from "./undo";
+import { toast } from "sonner";
+import { change, recordChange } from "./undo";
 
 /** Consecutive picked entries, in the playlist's order, each with the kept entry just before them (null: the top). */
 export function runsAfter(order: string[], picked: ReadonlySet<string>): { ids: string[]; after: string | null }[] {
@@ -48,37 +49,60 @@ function refresh(queryClient: QueryClient | undefined, playlistId: string): void
 
 const songs = (count: number, title?: string) => (count === 1 && title ? `“${title}”` : `${count} songs`);
 
-/** Songs were added to a playlist (`entryIds` from the server): undo removes exactly those entries again. */
-export function recordAdded(queryClient: QueryClient | undefined, playlist: { id: string; name: string }, trackIds: string[], entryIds: string[], notify: boolean): void {
-  if (entryIds.length === 0) return;
-  let added = entryIds;
-  recordChange(
-    `Added ${songs(entryIds.length)} to ${playlist.name}`,
+/**
+ * Adds songs to a playlist as a change Ctrl+Z (or the toast's Undo) takes back: exactly the entries added. Nothing is
+ * recorded when they were all in it already ("Already in …").
+ */
+export async function addSongs(queryClient: QueryClient | undefined, playlist: { id: string; name: string }, trackIds: string[]): Promise<void> {
+  let added: string[] = [];
+  const addNow = async () => {
+    const result = await playlistsApi.addTracks(playlist.id, { track_ids: trackIds });
+    added = result.entry_ids ?? [];
+    refresh(queryClient, playlist.id);
+    return result;
+  };
+  await change(
+    `Added ${songs(trackIds.length)} to ${playlist.name}`,
+    async () => {
+      const result = await addNow();
+      const count = result.added ?? added.length;
+      if (count === 0 || added.length === 0) {
+        toast.success(count === 0 ? `Already in ${playlist.name}` : `Added to ${playlist.name}`);
+        return null;
+      }
+      return `Added ${songs(count)} to ${playlist.name}`;
+    },
     async () => {
       await playlistsApi.removeEntries(playlist.id, added);
       refresh(queryClient, playlist.id);
     },
     async () => {
-      added = (await playlistsApi.addTracks(playlist.id, { track_ids: trackIds })).entry_ids ?? [];
-      refresh(queryClient, playlist.id);
+      await addNow();
     },
-    { notify },
+    { notify: true },
   );
 }
 
 /**
- * Songs were removed from a playlist (`order`: its entries before, as far as loaded): undo puts them back where they
- * were, after the songs that came before them.
+ * Removes songs from a playlist (`order`: its entries before, as far as loaded); undo puts them back where they were,
+ * after the songs that came before them.
  */
-export function recordRemoved(queryClient: QueryClient | undefined, playlist: { id: string; name: string }, order: PlaylistEntry[], removed: PlaylistEntry[]): void {
+export async function removeSongs(queryClient: QueryClient | undefined, playlist: { id: string; name: string }, order: PlaylistEntry[], removed: PlaylistEntry[]): Promise<void> {
   const trackOf = new Map(order.map((e) => [e.id, e.track?.id ?? null]));
   const runs = runsAfter(
     order.map((e) => e.id),
     new Set(removed.map((e) => e.id)),
   ).map((run) => ({ after: run.after, trackIds: run.ids.map((id) => trackOf.get(id)).filter((t): t is string => Boolean(t)) }));
   let restored: string[] = [];
-  recordChange(
+  await change(
     `Removed ${songs(removed.length, removed[0]?.track?.title)} from ${playlist.name}`,
+    async () => {
+      await playlistsApi.removeEntries(
+        playlist.id,
+        removed.map((e) => e.id),
+      );
+      refresh(queryClient, playlist.id);
+    },
     async () => {
       // Where each group goes back: before the song now following the one that preceded it (the top, or the end
       // when that song is gone too).
@@ -103,17 +127,21 @@ export function recordRemoved(queryClient: QueryClient | undefined, playlist: { 
   );
 }
 
-/** Songs were dragged to a new place (`order`: every entry before): undo moves them back. */
-export function recordMoved(
+/** Moves songs to a new place (`order`: every entry before); undo moves them back. */
+export async function moveSongs(
   queryClient: QueryClient | undefined,
-  playlist: { id: string; name: string },
+  playlist: { id: string; name: string; version: number },
   order: string[],
   moved: string[],
   target: { before_entry_id?: string; after_entry_id?: string },
-): void {
+): Promise<void> {
   const runs = runsBefore(order, new Set(moved));
-  recordChange(
+  await change(
     `Moved ${songs(moved.length)} in ${playlist.name}`,
+    async () => {
+      const saved = await playlistsApi.reorder(playlist.id, { entry_ids: moved, ...target, expected_version: playlist.version });
+      queryClient?.setQueryData(queryKeys.playlist(playlist.id), saved);
+    },
     async () => {
       for (const run of runs) await playlistsApi.reorder(playlist.id, { entry_ids: run.ids, ...(run.before ? { before_entry_id: run.before } : {}) });
       refresh(queryClient, playlist.id);
