@@ -3,6 +3,7 @@ import { EmptyState } from "@/components/ui";
 import { AlbumPage } from "@/pages/album-page";
 import { ArtistPage } from "@/pages/artist-page";
 import { DownloadsPage } from "@/pages/downloads-page";
+import { HistoryPage } from "@/pages/history-page";
 import { HomePage } from "@/pages/home-page";
 import { LibraryPage } from "@/pages/library-page";
 import { LikedPage } from "@/pages/liked-page";
@@ -20,6 +21,7 @@ function route(pathname: string) {
   if (pathname === "/library") return <LibraryPage />;
   if (pathname === "/liked") return <LikedPage />;
   if (pathname === "/downloads") return <DownloadsPage />;
+  if (pathname === "/history") return <HistoryPage />;
   if (pathname === "/settings") return <SettingsPage />;
   if (pathname === LYRICS_PATH) return <LyricsPage />;
   let params = matchPath("/album/:id", pathname);

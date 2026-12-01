@@ -207,6 +207,10 @@ export interface FakeSonara {
   likedTracks(): string[];
   /** Changes a song’s lyrics on the server, as the website would. */
   setLyrics(trackId: string, lines: string[]): void;
+  /** A counted play of a song, `minutesAgo` minutes ago (the server records plays from the player's reports). */
+  addPlay(trackId: string, minutesAgo: number): void;
+  /** Whether the account keeps a listening history (PATCH /me). */
+  historyEnabled(): boolean;
   close(): Promise<void>;
 }
 
@@ -230,6 +234,8 @@ export interface FakeSonaraOptions {
   writeDelayMs?: number;
   /** Send audio slowly (a pause between 64 KB chunks), so a download can be watched as it goes. */
   slowAudioMs?: number;
+  /** The account starts with its listening history turned off. */
+  historyOff?: boolean;
 }
 
 export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {}): Promise<FakeSonara> {
@@ -246,6 +252,9 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
   const names = new Map<string, string>();
   let preferences = structuredClone(session.preferences);
   let videoPreferences = structuredClone(VIDEO_PREFERENCES);
+  let historyEnabled = !options.historyOff;
+  let plays: { played_at: string; played_ms: number; completed: boolean; track: (typeof TRACKS)[number] }[] = [];
+  const me = () => ({ ...session, user: { ...user, history_enabled: historyEnabled }, preferences });
   const songs = new Map<string, { id: string; track: (typeof TRACKS)[number] | null; missing?: { title: string; artist: string } }[]>();
   const downloads: { id: string; state: string; progress: number; title: string; artist: string; target_playlist_id: string; track: (typeof TRACKS)[number] }[] = [];
   const descriptions = new Map<string, string>();
@@ -300,7 +309,7 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     if (path === "/api/v1/auth/login" && req.method === "POST") {
       const { username, password } = JSON.parse(body || "{}") as { username?: string; password?: string };
       if (username !== "zoey" || password !== "secret") return json(res, 401, { error: { code: "invalid_credentials", message: "Wrong user name or password." } });
-      return json(res, 200, { ...session, preferences, token: null }, { "set-cookie": `sonara_session=${TOKEN}; HttpOnly; Path=/; SameSite=Lax` });
+      return json(res, 200, { ...me(), token: null }, { "set-cookie": `sonara_session=${TOKEN}; HttpOnly; Path=/; SameSite=Lax` });
     }
     if (path === "/api/v1/auth/logout" && req.method === "POST") {
       res.writeHead(204, { "set-cookie": "sonara_session=; Max-Age=0; Path=/" });
@@ -309,7 +318,24 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
 
     if (!authorized) return json(res, 401, { error: { code: "not_authenticated", message: "Sign in first." } });
 
-    if (path === "/api/v1/auth/me") return json(res, 200, { ...session, preferences });
+    if (path === "/api/v1/auth/me") return json(res, 200, me());
+    if (path === "/api/v1/me" && req.method === "PATCH") {
+      const patch = JSON.parse(body || "{}") as { history_enabled?: boolean };
+      if (typeof patch.history_enabled === "boolean") historyEnabled = patch.history_enabled;
+      return json(res, 200, me().user);
+    }
+    if (path === "/api/v1/me/history" && req.method === "DELETE") {
+      plays = [];
+      res.writeHead(204);
+      return res.end();
+    }
+    if (path === "/api/v1/me/history") {
+      const limit = Number(url.searchParams.get("limit") ?? 50);
+      const start = Number(url.searchParams.get("cursor") ?? 0);
+      const newest = [...plays].sort((a, b) => b.played_at.localeCompare(a.played_at));
+      const items = newest.slice(start, start + limit);
+      return json(res, 200, { items, next_cursor: start + limit < newest.length ? String(start + limit) : null });
+    }
     if (path === `/api/v1/artwork/${ARTWORK_ID}`) {
       res.writeHead(200, { "content-type": "image/png", "content-length": COVER_PNG.length });
       return res.end(COVER_PNG);
@@ -584,6 +610,11 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     setLyrics: (trackId, lines) => {
       lyricsStore.set(trackId, { ...LYRICS, track_id: trackId, lines: lines.map((text, i) => ({ time_ms: i * 4000, text, words: [] })), locked: true });
     },
+    addPlay: (trackId, minutesAgo) => {
+      const track = TRACKS.find((t) => t.id === trackId)!;
+      plays.push({ played_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(), played_ms: track.duration_ms, completed: true, track });
+    },
+    historyEnabled: () => historyEnabled,
     close: () =>
       new Promise((done) => {
         server.closeAllConnections();

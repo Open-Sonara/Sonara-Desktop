@@ -754,6 +754,53 @@ test("lyrics changed on the website show up when the app's window comes back to 
   }
 });
 
+test("listening history: newest first with when each song played, plays from there, keeps up, and clears after asking", async () => {
+  const server = await startFakeSonara(0, { historyOff: true });
+  server.addPlay(TRACK_IDS[1]!, 60 * 30);
+  server.addPlay(TRACK_IDS[0]!, 5);
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.getByRole("complementary", { name: "Your Library" }).getByRole("link", { name: /Listening history/ }).click();
+    await expect(window.getByRole("heading", { name: "Listening history", level: 1 })).toBeVisible();
+    const rows = window.getByRole("table", { name: "Listening history" }).locator('[role="row"][aria-selected]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Night Drive");
+    await expect(rows.nth(0)).toContainText("5 minutes ago");
+    await expect(rows.nth(1)).toContainText("Neon Rain");
+
+    // History is off: new plays aren't recorded until it's turned on.
+    await expect(window.getByText(/Listening history is off/)).toBeVisible();
+    await window.getByRole("button", { name: "Turn it on" }).click();
+    await expect(window.getByText(/Listening history is off/)).toHaveCount(0);
+    expect(server.historyEnabled()).toBe(true);
+
+    // A play recorded on another device shows up when the window comes back to the front.
+    server.addPlay(TRACK_IDS[1]!, 0);
+    await window.evaluate(() => {
+      globalThis.dispatchEvent(new Event("blur"));
+      globalThis.dispatchEvent(new Event("focus"));
+    });
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText("Neon Rain");
+    await expect(rows.nth(0)).toContainText("just now");
+
+    // Double-click plays from that song.
+    await rows.nth(1).getByText("Night Drive", { exact: true }).dblclick();
+    await expect(window.getByRole("contentinfo", { name: "Player" }).getByText("Night Drive")).toBeVisible();
+
+    // Clearing asks first.
+    await window.getByRole("button", { name: "Clear history" }).click();
+    const dialog = window.getByRole("dialog", { name: "Clear your listening history?" });
+    await dialog.getByRole("button", { name: "Clear history" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(window.getByText("Nothing played yet")).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("shows what's playing on Discord with its cover when that's turned on, and clears it when paused", async () => {
   // A stand-in for the Discord app on this computer, on a pipe of its own (never the real Discord).
   const pipe = process.platform === "win32" ? `\\\\?\\pipe\\sonara-e2e-discord-${process.pid}-${Date.now()}` : join(tmpdir(), `sonara-e2e-discord-${process.pid}-${Date.now()}`);

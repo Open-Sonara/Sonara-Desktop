@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Download, Folder, FolderOpen, Heart, Library, ListMusic, Minus, Pin, Play, Plus } from "lucide-react";
+import { ChevronRight, Download, Folder, FolderOpen, Heart, History, Library, ListMusic, Minus, Pin, Play, Plus } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useMemo, useState, type DragEvent } from "react";
 import { Artwork, CoverGrid } from "@/components/artwork";
@@ -346,6 +346,21 @@ export function Sidebar() {
               <div className="grid min-w-0">
                 <span className={cn("truncate text-[15px]", pathname === "/downloads" ? "text-brand" : "text-fg")}>Downloads</span>
                 <span className="truncate text-[13px] text-muted">On this computer</span>
+              </div>
+            </Link>
+          </li>
+          <li>
+            <Link
+              to="/history"
+              aria-current={pathname === "/history" ? "page" : undefined}
+              className={cn("flex items-center gap-3 rounded-md p-2 hover:bg-hover compact:py-1", pathname === "/history" && "bg-active")}
+            >
+              <div className="grid size-12 place-items-center rounded-md bg-raised text-brand compact:size-8">
+                <History className="size-5" aria-hidden />
+              </div>
+              <div className="grid min-w-0">
+                <span className={cn("truncate text-[15px]", pathname === "/history" ? "text-brand" : "text-fg")}>Listening history</span>
+                <span className="truncate text-[13px] text-muted">Recently played</span>
               </div>
             </Link>
           </li>

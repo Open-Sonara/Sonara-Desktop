@@ -1,5 +1,5 @@
 import { AlertTriangle, CircleArrowDown, CircleSlash, Clock, Clock3, Heart, Loader2, MoreHorizontal, Music2, Pause, Play, SquarePlay, X } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { ApiTrack } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/utils/format";
@@ -63,6 +63,8 @@ export interface TrackListProps {
   pending?: readonly PendingSong[];
   /** Removes a pending song’s slot from the playlist. */
   onRemovePending?: (song: PendingSong) => void;
+  /** A column of its own before the duration (when each song played, in the listening history). */
+  meta?: { label: string; cell: (index: number) => ReactNode };
   label: string;
 }
 
@@ -84,6 +86,7 @@ export function TrackList({
   onMove,
   pending = [],
   onRemovePending,
+  meta,
   label,
 }: TrackListProps) {
   const currentId = usePlayerStore((s) => selectCurrentEntry(s)?.track.id ?? null);
@@ -159,7 +162,13 @@ export function TrackList({
     const rect = event.currentTarget.getBoundingClientRect();
     return event.clientY - rect.top < rect.height / 2 ? "before" : "after";
   };
-  const columns = showAlbum ? "grid-cols-[2.5rem_minmax(0,4fr)_minmax(0,3fr)_6rem]" : "grid-cols-[2.5rem_minmax(0,1fr)_6rem]";
+  const columns = meta
+    ? showAlbum
+      ? "grid-cols-[2.5rem_minmax(0,4fr)_minmax(0,3fr)_minmax(7rem,2fr)_6rem]"
+      : "grid-cols-[2.5rem_minmax(0,1fr)_minmax(7rem,12rem)_6rem]"
+    : showAlbum
+      ? "grid-cols-[2.5rem_minmax(0,4fr)_minmax(0,3fr)_6rem]"
+      : "grid-cols-[2.5rem_minmax(0,1fr)_6rem]";
 
   return (
     <div ref={table} role="table" aria-label={label} className="text-sm">
@@ -169,6 +178,7 @@ export function TrackList({
         </span>
         <span role="columnheader">Title</span>
         {showAlbum && <span role="columnheader">Album</span>}
+        {meta && <span role="columnheader">{meta.label}</span>}
         <span role="columnheader" className="flex justify-end pr-10">
           <Clock3 className="size-4" aria-label="Duration" />
         </span>
@@ -280,6 +290,11 @@ export function TrackList({
                           {track.album.title}
                         </Link>
                       )}
+                    </div>
+                  )}
+                  {meta && (
+                    <div role="cell" className="min-w-0 truncate text-[13px] text-muted">
+                      {meta.cell(index)}
                     </div>
                   )}
                   <div role="cell" className="flex items-center justify-end gap-1 text-[13px] text-muted tabular-nums">

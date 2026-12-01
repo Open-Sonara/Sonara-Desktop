@@ -399,6 +399,36 @@ function LibrarySection() {
   );
 }
 
+/** Whether Sonara records what you play (for your listening history, statistics, Rewind and recommendations). */
+function HistorySection() {
+  const { user, applyUser } = useAuth();
+  const toggle = useMutation({
+    mutationFn: (history_enabled: boolean) => meApi.update({ history_enabled }),
+    onSuccess: (updated) => {
+      applyUser(updated);
+      toast.success(updated.history_enabled ? "Listening history is on" : "Listening history is off");
+    },
+    onError: (error) => toast.error(errorMessage(error, "Couldn’t change listening history.")),
+  });
+  if (!user) return null;
+  return (
+    <Section title="Listening history" description="Saved to your account.">
+      <ToggleRow
+        label="Keep a listening history"
+        description="Sonara records what you play for your listening history, statistics, Rewind and recommendations. Off: nothing new is recorded; what’s already there stays until you clear it."
+        checked={toggle.isPending ? toggle.variables : user.history_enabled}
+        disabled={toggle.isPending}
+        onChange={(value) => toggle.mutate(value)}
+      />
+      <Row label="See or clear your history" description="Everything you’ve played, newest first.">
+        <Button size="sm" onClick={() => navigate("/history")}>
+          Open
+        </Button>
+      </Row>
+    </Section>
+  );
+}
+
 function NotificationsSection() {
   const notify = useAppPrefs((s) => s.notifyTrackChange);
   const set = useAppPrefs((s) => s.set);
@@ -601,6 +631,7 @@ export function SettingsPage() {
         <LyricsSection />
         <VideosSection />
         <LibrarySection />
+        <HistorySection />
         <NotificationsSection />
         <DiscordSection />
         <WindowSection />
