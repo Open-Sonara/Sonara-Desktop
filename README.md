@@ -82,7 +82,7 @@ Requirements: Node.js 24 and pnpm (the version in `package.json`'s `packageManag
 | Install | `pnpm install` |
 | Run | `pnpm start` |
 | Lint, types, unit tests | `pnpm lint && pnpm typecheck && pnpm test` |
-| End-to-end tests (Electron, against a fake Sonara server) | `pnpm e2e` |
+| End-to-end tests (Electron, against a fake Sonara server; muted, and off-screen on your computer, `E2E_VISIBLE=1` shows the window) | `pnpm e2e` |
 | Package without an installer | `pnpm build:dir` → `release/win-unpacked/Sonara.exe` |
 | Windows installers | `pnpm dist:win` → `release/` |
 | Copy the modules shared with the web app | `pnpm sync:web` (needs a checkout of Open-Sonara/Sonara next to this one, or `SONARA_WEB_SRC`) |
