@@ -4,6 +4,10 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-01
+
+The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
+
 ### Added
 - Downloaded playlists and Liked Songs keep up with their songs: one added (here or anywhere) downloads by itself, and one removed is deleted from this computer. They’re synced as soon as their page shows the change, and every 10 minutes otherwise.
 - While a song downloads, a ring in place of its number fills as it arrives (an empty ring while it waits its turn); the number comes back when it’s done.

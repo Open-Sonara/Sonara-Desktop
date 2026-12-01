@@ -58,17 +58,18 @@ Servers with a certificate Windows doesn't trust (self-signed) can't be used ove
 | Your Library | Create playlists, folders and dividers, drag entries into order, right-click for more; double-click to play. Drag songs onto a playlist or Liked Songs to add them, drag a playlist's songs into a new order, and edit its name, description and picture. |
 | Play | The queue (play next, add to queue, radio; drag songs into a new order), shuffle and repeat, autoplay, crossfade, normalization and the streaming quality from your account. A song's menu also adds it to a playlist or Liked Songs. |
 | Sound | A ten-band equalizer with presets, the playback speed, a sleep timer, and which speakers this computer plays on. |
-| Lyrics | Timed lyrics that follow the music, word by word where the lyrics have word timings; select a line to jump there. Also in Now Playing, which fills the window (or the screen with F11). Change a song’s lyrics: pick from the song file’s and LRCLIB’s, or write them. |
+| Lyrics | Timed lyrics that follow the music, word by word where the lyrics have word timings; select a line to jump there. In the side panel, in the middle (with Your Library and the queue beside them), or in Now Playing, which fills the window (or the screen with F11). Change a song’s lyrics: pick from the song file’s and LRCLIB’s, or write them. |
+| Listening history | Every song you’ve played, on any device, newest first with when; play, shuffle or search it, or clear it. |
 | Videos | A song's music video, when the server has one: Sonara's own files in the app, YouTube, Vimeo and Dailymotion in their players. |
 | Sonara Connect | Play on your other devices, control them, and let them play here (the app shows up as this computer). |
 | Downloads | Download albums, playlists and Liked Songs. They play from this computer, also without a connection to your server; the player opens offline with your downloads when the server can't be reached. |
-| Discord | “Listening to Sonara” with the song, artist, album and progress in your Discord status (turn it on in Settings), also for music you play on your other devices, the website included. |
+| Discord | The song, artist, album, cover and progress in your Discord status (turn it on in Settings), also for music you play on your other devices, the website included. |
 | Windows | Media keys and the Windows media overlay, previous/play/next under the taskbar thumbnail, a tray icon (keep playing when the window is closed), open when you sign in. |
 | Keyboard | Space plays and pauses, Ctrl+Up/Down change the volume, Ctrl+K searches, Ctrl+F searches in a playlist or Liked Songs, F11 goes full screen, Alt+Left/Right or the mouse's back/forward buttons go back and forward, Ctrl+= / Ctrl+- / Ctrl+0 zoom. The full list is in Settings. |
 
 ## Privacy and security
 
-- The app talks to the servers you add and, for updates, to GitHub. Nothing else, apart from YouTube, Vimeo or Dailymotion when you watch a video from there. With the Discord status turned on, it tells the Discord app on this computer what’s playing (the song, artist and album); it never sends your server’s address or covers.
+- The app talks to the servers you add and, for updates, to GitHub. Nothing else, apart from YouTube, Vimeo or Dailymotion when you watch a video from there. With the Discord status turned on, it tells the Discord app on this computer what’s playing (the song, artist and album) and, unless **Show the album cover** is off, a signed link to the cover on your server, which Discord loads through its image proxy, so that link (with your server’s address) is part of your status. The link opens that one cover and nothing else.
 - The window only ever shows the app's own pages. Your session token stays in the app's main process (encrypted with Windows' data protection): it adds the token to requests to your server, and the pages never see it.
 - Single sign-on and the demo use the server's sign-in page in a separate window with its own, throwaway storage.
 
