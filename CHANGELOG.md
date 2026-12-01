@@ -4,6 +4,10 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-01
+
+The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
+
 ### Changed
 - The Discord status is simpler: the song’s name, the artist under it, the cover and the progress bar. The album is no longer a line of its own (it’s the cover’s tooltip), and the member list still shows the song.
 
