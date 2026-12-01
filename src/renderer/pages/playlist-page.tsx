@@ -5,6 +5,8 @@ import { CoverGrid } from "@/components/artwork";
 import { ActionRow, CollectionHeader, Dot, Page, PageError, PageSkeleton } from "@/components/page";
 import { ListFilter } from "@/components/list-filter";
 import { matchesFilter } from "@/features/library/track-filter";
+import { pendingSongs, type PendingSong } from "@/features/library/pending-songs";
+import { BUSY_REFRESH_MS, IDLE_REFRESH_MS, usePlaylistProgress } from "@/features/library/playlist-progress";
 import { TrackList } from "@/components/track-list";
 import { Button } from "@/components/ui";
 import { EntryMoreButton, SaveToLibraryButton } from "@/features/library/library-entry";
@@ -24,12 +26,20 @@ const PAGE = 200;
 
 export function PlaylistPage({ id }: { id: string }) {
   const queryClient = useQueryClient();
-  const playlist = useQuery({ queryKey: queryKeys.playlist(id), queryFn: () => playlistsApi.get(id) });
+  // The playlist keeps itself current while it’s open: often while songs are on their way into it, otherwise every
+  // 10 seconds and when the window comes back to the front.
+  const [refresh, setRefresh] = useState(IDLE_REFRESH_MS);
+  const playlist = useQuery({ queryKey: queryKeys.playlist(id), queryFn: () => playlistsApi.get(id), refetchInterval: refresh, refetchOnWindowFocus: true });
+  const progress = usePlaylistProgress(id, playlist.data?.kind);
+  const busyRefresh = progress.busy ? BUSY_REFRESH_MS : IDLE_REFRESH_MS;
+  if (busyRefresh !== refresh) setRefresh(busyRefresh);
   const entries = useInfiniteQuery({
     queryKey: [...queryKeys.playlist(id), "entries"],
     queryFn: ({ pageParam }) => playlistsApi.entries(id, { limit: PAGE, cursor: pageParam ?? undefined }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => (last as { next_cursor?: string | null }).next_cursor ?? null,
+    refetchInterval: refresh,
+    refetchOnWindowFocus: true,
   });
   const { playing, current, toggle } = useCollectionPlaying("playlist", id);
   const [editing, setEditing] = useState(false);
@@ -51,6 +61,18 @@ export function PlaylistPage({ id }: { id: string }) {
   const canAdd = (p.access?.can_add ?? p.is_owner) && p.kind !== "smart";
   const canReorder = (p.access?.can_reorder ?? p.is_owner) && p.kind !== "smart" && !entries.hasNextPage;
   const entriesKey = [...queryKeys.playlist(id), "entries"];
+  // Songs it can’t play yet, greyed out in their place (not while searching in it).
+  const pending = filter.trim() ? [] : pendingSongs(loaded, progress.subscriptionEntries, progress.downloads);
+  const removePending = async (song: PendingSong) => {
+    if (!song.entryId) return;
+    try {
+      await playlistsApi.removeEntries(id, [song.entryId]);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.playlist(id) });
+      toast.success(`Removed “${song.title}” from ${p.name}`);
+    } catch (error) {
+      toast.error(errorMessage(error, "Couldn’t remove it from the playlist."));
+    }
+  };
 
   // Drag songs to a new place (several selected ones keep their order): shown at once, then saved; if the playlist
   // changed meanwhile, it reloads.
@@ -116,9 +138,9 @@ export function PlaylistPage({ id }: { id: string }) {
         <EntryMoreButton libraryKey={`playlist:${id}`} title={p.name} />
         {tracks.length > 0 && <ListFilter value={filter} onChange={setFilter} label="Search in playlist" />}
       </ActionRow>
-      {tracks.length === 0 ? (
+      {tracks.length === 0 && pending.length === 0 ? (
         <p className="px-4 py-6 text-sm text-muted">This playlist is empty.{canAdd ? " Find songs below, drag them here from any list, or use “Add to playlist” in a song’s menu." : ""}</p>
-      ) : visible.length === 0 ? (
+      ) : visible.length === 0 && pending.length === 0 ? (
         <p className="px-4 py-6 text-sm text-muted">No songs in this playlist match “{filter.trim()}”.</p>
       ) : (
         <TrackList
@@ -128,6 +150,8 @@ export function PlaylistPage({ id }: { id: string }) {
           onMove={canReorder && visible === rows ? (from, to, place) => void move(from, to, place) : undefined}
           onRemove={canRemove ? (indexes) => void remove(indexes.map((i) => visible[i]).filter((e): e is PlaylistEntry => Boolean(e))) : undefined}
           removeLabel="Remove from this playlist"
+          pending={pending}
+          onRemovePending={canRemove ? (song) => void removePending(song) : undefined}
         />
       )}
       {entries.hasNextPage && (

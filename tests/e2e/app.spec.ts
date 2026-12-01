@@ -613,6 +613,41 @@ test("undo and redo: songs added to and removed from a playlist, a move, a like,
   }
 });
 
+test("a playlist shows songs it's waiting for, greyed out, and a finished download without reopening it", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    const library = window.getByRole("complementary", { name: "Your Library" });
+    await library.getByRole("button", { name: "Create" }).click();
+    await window.getByRole("menuitem", { name: "Playlist" }).click();
+    await window.getByRole("dialog").getByLabel("Name").fill("Fresh");
+    await window.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+    await expect(window.getByRole("heading", { name: "Fresh", level: 1 })).toBeVisible();
+
+    // A song the playlist has but the library doesn't, and a download into it (started elsewhere).
+    server.addMissing("Fresh", "Lost Song", "Someone");
+    const download = server.addDownload("Fresh", "Neon Rain", "Aurora Lane");
+    const songs = window.getByRole("table", { name: "Songs in Fresh" });
+    await expect(songs.getByRole("row", { name: "Lost Song, Not in your library" })).toBeVisible({ timeout: 15_000 });
+    await expect(songs.getByRole("row", { name: "Neon Rain, Downloading 42%" })).toBeVisible({ timeout: 15_000 });
+    await expect(songs.locator('[role="row"][aria-selected]')).toHaveCount(0);
+
+    // The download finishes: the song shows up, playable, without leaving the page.
+    server.finishDownload(download);
+    await expect(songs.locator('[role="row"][aria-selected]').filter({ hasText: "Neon Rain" })).toBeVisible({ timeout: 15_000 });
+    await expect(songs.getByRole("row", { name: "Neon Rain, Downloading 42%" })).toHaveCount(0);
+
+    // A song that isn't in the library can be taken out of the playlist.
+    await songs.getByRole("row", { name: "Lost Song, Not in your library" }).hover();
+    await window.getByRole("button", { name: "Remove Lost Song from this playlist" }).click();
+    await expect.poll(() => server.playlistTitles("Fresh")).toEqual(["Neon Rain"]);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("a server error on a page names its reference, for the server log", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();

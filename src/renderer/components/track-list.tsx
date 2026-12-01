@@ -1,4 +1,4 @@
-import { Clock3, Heart, MoreHorizontal, Pause, Play } from "lucide-react";
+import { AlertTriangle, CircleSlash, Clock, Clock3, Heart, Loader2, MoreHorizontal, Music2, Pause, Play, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import type { ApiTrack } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -8,6 +8,7 @@ import { Link } from "@/router";
 import { selectCurrentEntry, usePlayerStore } from "@/stores/player-store";
 import { useTrackLiked } from "@/stores/likes-store";
 import { useAppPrefs } from "@/features/settings/app-prefs";
+import type { PendingSong } from "@/features/library/pending-songs";
 import { isTrackDrag, startTrackDrag } from "@/features/library/track-drag";
 import { Artwork } from "./artwork";
 import { TrackContextMenu, TrackDropdown, menuItem, type MenuKit } from "./track-menu";
@@ -56,6 +57,10 @@ export interface TrackListProps {
   removeLabel?: string;
   /** Rows can be dragged to a new place (a playlist you may reorder): the rows at `from` go before or after `to`. */
   onMove?: (from: number[], to: number, place: "before" | "after") => void;
+  /** Songs that can’t play yet (not in the library, downloading), greyed out in their place. */
+  pending?: readonly PendingSong[];
+  /** Removes a pending song’s slot from the playlist. */
+  onRemovePending?: (song: PendingSong) => void;
   label: string;
 }
 
@@ -66,7 +71,19 @@ type Over = { index: number; place: "before" | "after" } | null;
  * Click selects a song, Ctrl+click adds or removes one, Shift+click selects a range, Ctrl+A all of them; the menu,
  * dragging and Delete then act on every selected song. Esc or a click elsewhere clears the selection.
  */
-export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true, numbering = "index", onRemove, removeLabel = "Remove", onMove, label }: TrackListProps) {
+export function TrackList({
+  tracks,
+  onPlay,
+  showAlbum = true,
+  showArtwork = true,
+  numbering = "index",
+  onRemove,
+  removeLabel = "Remove",
+  onMove,
+  pending = [],
+  onRemovePending,
+  label,
+}: TrackListProps) {
   const currentId = usePlayerStore((s) => selectCurrentEntry(s)?.track.id ?? null);
   const playing = usePlayerStore((s) => s.isPlaying);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
@@ -155,128 +172,199 @@ export function TrackList({ tracks, onPlay, showAlbum = true, showArtwork = true
       </div>
       <div className="mt-2">
         {tracks.map((track, index) => {
+          const before = pending.filter((song) => song.before === index);
           const current = track.id === currentId;
           const number = numbering === "track" ? (track.track_number ?? index + 1) : index + 1;
           const dropHere = over?.index === index ? over.place : null;
           const isSelected = selection.rows.has(index);
           const rows = rowsFor(index);
           return (
-            <TrackContextMenu key={`${track.id}-${index}`} track={track} selection={rows.length > 1 ? selectedTracks : undefined} extra={removeItem(rows)}>
-              <div
-                role="row"
-                tabIndex={0}
-                aria-current={current ? "true" : undefined}
-                aria-selected={isSelected}
-                onClick={(e) => {
-                  // Buttons and links in the row do their own thing.
-                  if ((e.target as Element).closest("a, button")) return;
-                  setSelection((s) => clickSelection(s, index, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }));
-                }}
-                onMouseDown={(e) => {
-                  if (e.shiftKey) e.preventDefault(); // no text selection on Shift+click
-                }}
-                onContextMenu={() => {
-                  if (!isSelected) selectOnly(index);
-                }}
-                onDoubleClick={() => (current ? togglePlay() : onPlay(index))}
-                onKeyDown={(e) => onRowKey(e, index)}
-                draggable
-                onDragStart={(e) => {
-                  // Dragging one of several selected songs takes all of them, in the list's order.
-                  if (!isSelected) selectOnly(index);
-                  dragFrom.current = rows;
-                  startTrackDrag(e, rows.map((i) => tracks[i]!));
-                }}
-                onDragEnd={() => {
-                  dragFrom.current = null;
-                  setOver(null);
-                }}
-                onDragOver={(e) => {
-                  if (!onMove || dragFrom.current === null || !isTrackDrag(e) || dragFrom.current.includes(index)) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                  const place = placeFor(e);
-                  if (over?.index !== index || over.place !== place) setOver({ index, place });
-                }}
-                onDragLeave={(e) => {
-                  if (over?.index === index && !e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
-                }}
-                onDrop={(e) => {
-                  const from = dragFrom.current;
-                  dragFrom.current = null;
-                  setOver(null);
-                  if (!onMove || from === null || from.includes(index)) return;
-                  e.preventDefault();
-                  const place = placeFor(e);
-                  // Dropping a row next to itself leaves it where it is.
-                  if (from.length === 1 && ((place === "after" && from[0] === index + 1) || (place === "before" && from[0] === index - 1))) return;
-                  onMove(from, index, place);
-                }}
-                title={!allowExplicit && track.explicit ? "Explicit content is off in Settings" : undefined}
-                className={cn(
-                  "group relative grid h-14 select-none items-center gap-4 rounded-md px-4 [content-visibility:auto] hover:bg-hover focus-visible:bg-hover",
-                  isSelected && "bg-active hover:bg-active focus-visible:bg-active",
-                  !allowExplicit && track.explicit && "opacity-45",
-                  columns,
-                )}
-              >
-                {dropHere && <span aria-hidden className={cn("pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-brand", dropHere === "before" ? "top-0" : "bottom-0")} />}
-                <div role="cell" className="relative flex justify-end text-muted tabular-nums">
-                  <span className={cn("group-hover:invisible", current && "text-brand")}>{current && playing ? <EqualizerBars /> : number}</span>
-                  <button
-                    type="button"
-                    aria-label={current && playing ? `Pause ${track.title}` : `Play ${track.title}`}
-                    onClick={() => (current ? togglePlay() : onPlay(index))}
-                    className="invisible absolute inset-y-0 right-0 grid place-items-center text-fg group-hover:visible focus-visible:visible"
-                  >
-                    {current && playing ? <Pause className="size-4" fill="currentColor" aria-hidden /> : <Play className="size-4" fill="currentColor" aria-hidden />}
-                  </button>
-                </div>
-                <div role="cell" className="flex min-w-0 items-center gap-3">
-                  {showArtwork && <Artwork src={track.artwork_url} size={64} className="size-10" />}
-                  <div className="grid min-w-0">
-                    <span className={cn("truncate text-[15px]", current ? "text-brand" : "text-fg")}>{track.title}</span>
-                    <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
-                      {track.explicit && (
-                        <span aria-label="Explicit" className="shrink-0 rounded-[3px] bg-muted/80 px-1 text-[10px] font-bold leading-4 text-panel">
-                          E
-                        </span>
+            <Fragment key={`${track.id}-${index}`}>
+              {before.map((song) => (
+                <PendingRow key={song.key} song={song} columns={columns} showAlbum={showAlbum} showArtwork={showArtwork} onRemove={onRemovePending} />
+              ))}
+              <TrackContextMenu track={track} selection={rows.length > 1 ? selectedTracks : undefined} extra={removeItem(rows)}>
+                <div
+                  role="row"
+                  tabIndex={0}
+                  aria-current={current ? "true" : undefined}
+                  aria-selected={isSelected}
+                  onClick={(e) => {
+                    // Buttons and links in the row do their own thing.
+                    if ((e.target as Element).closest("a, button")) return;
+                    setSelection((s) => clickSelection(s, index, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }));
+                  }}
+                  onMouseDown={(e) => {
+                    if (e.shiftKey) e.preventDefault(); // no text selection on Shift+click
+                  }}
+                  onContextMenu={() => {
+                    if (!isSelected) selectOnly(index);
+                  }}
+                  onDoubleClick={() => (current ? togglePlay() : onPlay(index))}
+                  onKeyDown={(e) => onRowKey(e, index)}
+                  draggable
+                  onDragStart={(e) => {
+                    // Dragging one of several selected songs takes all of them, in the list's order.
+                    if (!isSelected) selectOnly(index);
+                    dragFrom.current = rows;
+                    startTrackDrag(e, rows.map((i) => tracks[i]!));
+                  }}
+                  onDragEnd={() => {
+                    dragFrom.current = null;
+                    setOver(null);
+                  }}
+                  onDragOver={(e) => {
+                    if (!onMove || dragFrom.current === null || !isTrackDrag(e) || dragFrom.current.includes(index)) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    const place = placeFor(e);
+                    if (over?.index !== index || over.place !== place) setOver({ index, place });
+                  }}
+                  onDragLeave={(e) => {
+                    if (over?.index === index && !e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
+                  }}
+                  onDrop={(e) => {
+                    const from = dragFrom.current;
+                    dragFrom.current = null;
+                    setOver(null);
+                    if (!onMove || from === null || from.includes(index)) return;
+                    e.preventDefault();
+                    const place = placeFor(e);
+                    // Dropping a row next to itself leaves it where it is.
+                    if (from.length === 1 && ((place === "after" && from[0] === index + 1) || (place === "before" && from[0] === index - 1))) return;
+                    onMove(from, index, place);
+                  }}
+                  title={!allowExplicit && track.explicit ? "Explicit content is off in Settings" : undefined}
+                  className={cn(
+                    "group relative grid h-14 select-none items-center gap-4 rounded-md px-4 [content-visibility:auto] hover:bg-hover focus-visible:bg-hover",
+                    isSelected && "bg-active hover:bg-active focus-visible:bg-active",
+                    !allowExplicit && track.explicit && "opacity-45",
+                    columns,
+                  )}
+                >
+                  {dropHere && <span aria-hidden className={cn("pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-brand", dropHere === "before" ? "top-0" : "bottom-0")} />}
+                  <div role="cell" className="relative flex justify-end text-muted tabular-nums">
+                    <span className={cn("group-hover:invisible", current && "text-brand")}>{current && playing ? <EqualizerBars /> : number}</span>
+                    <button
+                      type="button"
+                      aria-label={current && playing ? `Pause ${track.title}` : `Play ${track.title}`}
+                      onClick={() => (current ? togglePlay() : onPlay(index))}
+                      className="invisible absolute inset-y-0 right-0 grid place-items-center text-fg group-hover:visible focus-visible:visible"
+                    >
+                      {current && playing ? <Pause className="size-4" fill="currentColor" aria-hidden /> : <Play className="size-4" fill="currentColor" aria-hidden />}
+                    </button>
+                  </div>
+                  <div role="cell" className="flex min-w-0 items-center gap-3">
+                    {showArtwork && <Artwork src={track.artwork_url} size={64} className="size-10" />}
+                    <div className="grid min-w-0">
+                      <span className={cn("truncate text-[15px]", current ? "text-brand" : "text-fg")}>{track.title}</span>
+                      <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
+                        {track.explicit && (
+                          <span aria-label="Explicit" className="shrink-0 rounded-[3px] bg-muted/80 px-1 text-[10px] font-bold leading-4 text-panel">
+                            E
+                          </span>
+                        )}
+                        <ArtistLinks artists={track.artists} />
+                      </span>
+                    </div>
+                  </div>
+                  {showAlbum && (
+                    <div role="cell" className="min-w-0 truncate text-[13px] text-muted">
+                      {track.album && (
+                        <Link to={`/album/${track.album.id}`} className="hover:text-fg hover:underline">
+                          {track.album.title}
+                        </Link>
                       )}
-                      <ArtistLinks artists={track.artists} />
-                    </span>
+                    </div>
+                  )}
+                  <div role="cell" className="flex items-center justify-end gap-1 text-[13px] text-muted tabular-nums">
+                    <LikeButton track={track} />
+                    <span className="w-10 text-right">{formatDuration(track.duration_ms / 1000)}</span>
+                    <TrackDropdown
+                      track={track}
+                      selection={rows.length > 1 ? selectedTracks : undefined}
+                      extra={removeItem(rows)}
+                      trigger={
+                        <button
+                          type="button"
+                          aria-label={`More for ${track.title}`}
+                          className="grid size-8 place-items-center rounded-full text-muted opacity-0 hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                        >
+                          <MoreHorizontal className="size-4" aria-hidden />
+                        </button>
+                      }
+                    />
                   </div>
                 </div>
-                {showAlbum && (
-                  <div role="cell" className="min-w-0 truncate text-[13px] text-muted">
-                    {track.album && (
-                      <Link to={`/album/${track.album.id}`} className="hover:text-fg hover:underline">
-                        {track.album.title}
-                      </Link>
-                    )}
-                  </div>
-                )}
-                <div role="cell" className="flex items-center justify-end gap-1 text-[13px] text-muted tabular-nums">
-                  <LikeButton track={track} />
-                  <span className="w-10 text-right">{formatDuration(track.duration_ms / 1000)}</span>
-                  <TrackDropdown
-                    track={track}
-                    selection={rows.length > 1 ? selectedTracks : undefined}
-                    extra={removeItem(rows)}
-                    trigger={
-                      <button
-                        type="button"
-                        aria-label={`More for ${track.title}`}
-                        className="grid size-8 place-items-center rounded-full text-muted opacity-0 hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-                      >
-                        <MoreHorizontal className="size-4" aria-hidden />
-                      </button>
-                    }
-                  />
-                </div>
-              </div>
-            </TrackContextMenu>
+              </TrackContextMenu>
+            </Fragment>
           );
         })}
+        {pending
+          .filter((song) => song.before >= tracks.length)
+          .map((song) => (
+            <PendingRow key={song.key} song={song} columns={columns} showAlbum={showAlbum} showArtwork={showArtwork} onRemove={onRemovePending} />
+          ))}
+      </div>
+    </div>
+  );
+}
+
+const PENDING_ICONS = { working: Loader2, waiting: Clock, failed: AlertTriangle, missing: CircleSlash } as const;
+
+/** A song that can’t play yet, greyed out: what it is and where it stands ("Downloading 42%", "Not in your library"). */
+function PendingRow({
+  song,
+  columns,
+  showAlbum,
+  showArtwork,
+  onRemove,
+}: {
+  song: PendingSong;
+  columns: string;
+  showAlbum: boolean;
+  showArtwork: boolean;
+  onRemove?: (song: PendingSong) => void;
+}) {
+  const Icon = PENDING_ICONS[song.status.tone];
+  const status = (
+    <span className={cn("truncate text-[13px]", song.status.tone === "failed" && "text-danger")} data-testid="pending-status">
+      {song.status.label}
+    </span>
+  );
+  return (
+    <div role="row" aria-label={`${song.title}, ${song.status.label}`} className={cn("group relative grid h-14 select-none items-center gap-4 rounded-md px-4 text-muted", columns)}>
+      <div role="cell" className="flex justify-end">
+        <Icon className={cn("size-4", song.status.tone === "working" && "animate-spin")} aria-hidden />
+      </div>
+      <div role="cell" className="flex min-w-0 items-center gap-3 opacity-60">
+        {showArtwork && (
+          <div className="grid size-10 shrink-0 place-items-center rounded-md bg-raised">
+            <Music2 className="size-4" aria-hidden />
+          </div>
+        )}
+        <div className="grid min-w-0">
+          <span className="truncate text-[15px] text-fg/80">{song.title}</span>
+          <span className="truncate text-[13px]">{song.artist}</span>
+        </div>
+      </div>
+      {showAlbum && (
+        <div role="cell" className="min-w-0">
+          {status}
+        </div>
+      )}
+      <div role="cell" className="flex items-center justify-end gap-1">
+        {!showAlbum && status}
+        {onRemove && song.entryId && (
+          <button
+            type="button"
+            aria-label={`Remove ${song.title} from this playlist`}
+            onClick={() => onRemove(song)}
+            className="grid size-8 place-items-center rounded-full text-muted opacity-0 hover:text-fg group-hover:opacity-100 focus-visible:opacity-100"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        )}
       </div>
     </div>
   );

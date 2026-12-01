@@ -65,7 +65,7 @@ const user = {
   email: null,
   is_active: true,
   roles: ["user"],
-  permissions: ["library.view", "library.stream", "playlists.create"],
+  permissions: ["library.view", "library.stream", "playlists.create", "acquisition.request"],
   history_enabled: true,
   email_verified: false,
   two_factor_enabled: false,
@@ -165,6 +165,11 @@ export interface FakeSonara {
   preferences(): typeof session.preferences;
   /** A playlist's songs, in order, by title. */
   playlistTitles(name: string): string[];
+  /** A slot in a playlist for a song that isn’t in the library (shown as <title>). */
+  addMissing(playlist: string, title: string, artist: string): void;
+  /** A download into a playlist, 42% done; `finishDownload` completes it and adds its song to the playlist. */
+  addDownload(playlist: string, title: string, artist: string): string;
+  finishDownload(id: string): void;
   /** A playlist's description. */
   playlistDescription(name: string): string | undefined;
   /** The account's video preferences as last saved. */
@@ -207,7 +212,8 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
   const names = new Map<string, string>();
   let preferences = structuredClone(session.preferences);
   let videoPreferences = structuredClone(VIDEO_PREFERENCES);
-  const songs = new Map<string, { id: string; track: (typeof TRACKS)[number] }[]>();
+  const songs = new Map<string, { id: string; track: (typeof TRACKS)[number] | null; missing?: { title: string; artist: string } }[]>();
+  const downloads: { id: string; state: string; progress: number; title: string; artist: string; target_playlist_id: string; track: (typeof TRACKS)[number] }[] = [];
   const descriptions = new Map<string, string>();
   const versions = new Map<string, number>();
   const playlistOut = (id: string) => ({ ...playlist(id, names.get(id)!), description: descriptions.get(id) ?? "", entry_count: songs.get(id)?.length ?? 0, version: versions.get(id) ?? 1 });
@@ -327,6 +333,13 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
       res.writeHead(204);
       return res.end();
     }
+    if (path === "/api/v1/downloads" && req.method === "GET") {
+      const states = url.searchParams.getAll("state");
+      const items = downloads
+        .filter((d) => states.length === 0 || states.includes(d.state))
+        .map(({ track: _track, ...d }) => ({ ...d, uploader: null, failure_kind: null, provider: "youtube", message: null }));
+      return json(res, 200, { items, counts: {}, paused: false });
+    }
     if (path === "/api/v1/search") {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       // A query the server fails on, the way an unexpected server error answers.
@@ -337,7 +350,7 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     if (playlistPath) {
       const id = playlistPath[1]!;
       if (playlistPath[2]) {
-        const items = (songs.get(id) ?? []).map((e, i) => ({ id: e.id, position: String(i), added_at: "2026-11-30T00:00:00Z", added_by: USER_ID, added_by_user: null, track: e.track, unavailable_title: null, unavailable_artist: null }));
+        const items = (songs.get(id) ?? []).map((e, i) => ({ id: e.id, position: String(i), added_at: "2026-11-30T00:00:00Z", added_by: USER_ID, added_by_user: null, track: e.track, unavailable_title: e.missing?.title ?? null, unavailable_artist: e.missing?.artist ?? null }));
         return json(res, 200, { items, next_cursor: null });
       }
       if (req.method === "PATCH") {
@@ -450,7 +463,24 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     origin: `http://127.0.0.1:${address.port}`,
     seen,
     preferences: () => preferences,
-    playlistTitles: (name) => (songs.get(idFor(name) ?? "") ?? []).map((e) => e.track.title),
+    playlistTitles: (name) => (songs.get(idFor(name) ?? "") ?? []).map((e) => (e.track ? e.track.title : `<${e.missing?.title}>`)),
+    addMissing: (name, title, artist) => {
+      const id = idFor(name)!;
+      songs.set(id, [...(songs.get(id) ?? []), { id: newId(), track: null, missing: { title, artist } }]);
+      bump(id);
+    },
+    addDownload: (name, title, artist) => {
+      const id = newId();
+      downloads.push({ id, state: "downloading", progress: 0.42, title, artist, target_playlist_id: idFor(name)!, track: TRACKS.find((t) => t.title === title) ?? TRACKS[1]! });
+      return id;
+    },
+    finishDownload: (downloadId) => {
+      const download = downloads.find((d) => d.id === downloadId)!;
+      download.state = "completed";
+      const list = songs.get(download.target_playlist_id) ?? [];
+      songs.set(download.target_playlist_id, [...list, { id: newId(), track: download.track }]);
+      bump(download.target_playlist_id);
+    },
     playlistDescription: (name) => descriptions.get(idFor(name) ?? ""),
     videoPreferences: () => videoPreferences,
     openStreams: () => openStreams,
