@@ -16,7 +16,8 @@ export async function launchApp(userData = mkdtempSync(join(tmpdir(), "sonara-de
   // Linux CI runners often run jobs as root or without user namespaces, where Chromium's sandbox can't start.
   const linuxCi = process.platform === "linux" && Boolean(process.env.CI);
   const app = await electron.launch({
-    args: [...(linuxCi ? ["--no-sandbox", "--disable-dev-shm-usage"] : []), ROOT],
+    // Muted: the test songs play (and are checked) without sounding through the speakers.
+    args: ["--mute-audio", ...(linuxCi ? ["--no-sandbox", "--disable-dev-shm-usage"] : []), ROOT],
     cwd: ROOT,
     env: { ...process.env, SONARA_DESKTOP_USER_DATA: userData, SONARA_DESKTOP_E2E_EXTERNAL_LOG: join(userData, "external-links.txt") },
   });
