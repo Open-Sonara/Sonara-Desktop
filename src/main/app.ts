@@ -40,6 +40,12 @@ import { Updater } from "./updater";
 import { upstreamRequest } from "./upstream";
 import { initialBounds, MIN_SIZE } from "./window-state";
 
+/**
+ * End-to-end tests on a developer’s computer run the window out of sight: off-screen, never taking the focus, without a
+ * taskbar button (installed builds never do).
+ */
+const IN_BACKGROUND = !app.isPackaged && process.env.SONARA_DESKTOP_E2E_BACKGROUND === "1";
+
 const PLATFORM_NAMES: Partial<Record<NodeJS.Platform, string>> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 const HIDDEN_ARG = "--hidden";
 const ZOOM_STEP = 0.5;
@@ -238,6 +244,8 @@ export class DesktopApp {
     const bounds = initialBounds(this.store.get().window, areas);
     const win = new BrowserWindow({
       ...(bounds.x !== undefined && bounds.y !== undefined ? { x: bounds.x, y: bounds.y } : {}),
+      // Tests running in the background: off-screen, without a taskbar button.
+      ...(IN_BACKGROUND ? { x: -32000, y: -32000, skipTaskbar: true } : {}),
       width: bounds.width,
       height: bounds.height,
       minWidth: MIN_SIZE.width,
@@ -271,7 +279,8 @@ export class DesktopApp {
     const reveal = () => {
       if (shown || !visible || win.isDestroyed()) return;
       shown = true;
-      win.show();
+      if (IN_BACKGROUND) win.showInactive();
+      else win.show();
     };
     win.once("ready-to-show", reveal);
     setTimeout(reveal, 2000);
@@ -409,6 +418,10 @@ export class DesktopApp {
   private show(): void {
     const win = this.window;
     if (!win) return;
+    if (IN_BACKGROUND) {
+      win.showInactive();
+      return;
+    }
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();

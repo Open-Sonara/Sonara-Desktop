@@ -5,6 +5,9 @@ import { _electron as electron, type ElectronApplication, type Page } from "@pla
 
 const ROOT = resolve(__dirname, "../..");
 
+/** Whether the app runs out of sight (off-screen, not focused): locally, unless E2E_VISIBLE is set. */
+export const IN_BACKGROUND = !process.env.CI && !process.env.E2E_VISIBLE;
+
 export interface LaunchedApp {
   app: ElectronApplication;
   window: Page;
@@ -19,7 +22,13 @@ export async function launchApp(userData = mkdtempSync(join(tmpdir(), "sonara-de
     // Muted: the test songs play (and are checked) without sounding through the speakers.
     args: ["--mute-audio", ...(linuxCi ? ["--no-sandbox", "--disable-dev-shm-usage"] : []), ROOT],
     cwd: ROOT,
-    env: { ...process.env, SONARA_DESKTOP_USER_DATA: userData, SONARA_DESKTOP_E2E_EXTERNAL_LOG: join(userData, "external-links.txt") },
+    env: {
+      ...process.env,
+      SONARA_DESKTOP_USER_DATA: userData,
+      SONARA_DESKTOP_E2E_EXTERNAL_LOG: join(userData, "external-links.txt"),
+      // On a developer’s computer the window stays out of sight (E2E_VISIBLE=1 shows it); CI shows it as usual.
+      ...(IN_BACKGROUND ? { SONARA_DESKTOP_E2E_BACKGROUND: "1" } : {}),
+    },
   });
   const window = await app.firstWindow();
   return { app, window, userData };

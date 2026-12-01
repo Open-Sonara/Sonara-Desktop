@@ -9,6 +9,11 @@ import { parseSettings } from "./settings";
 if (!app.isPackaged && process.env.SONARA_DESKTOP_USER_DATA) {
   app.setPath("userData", process.env.SONARA_DESKTOP_USER_DATA);
 }
+// Tests in the background keep their off-screen window drawing and on time (Windows would treat it as covered).
+if (!app.isPackaged && process.env.SONARA_DESKTOP_E2E_BACKGROUND === "1") {
+  app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+  app.commandLine.appendSwitch("disable-renderer-backgrounding");
+}
 
 // Settings that must apply before the app is ready.
 let early = parseSettings(null);

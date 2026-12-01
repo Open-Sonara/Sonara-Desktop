@@ -8,7 +8,17 @@ import { createHistory, type UndoStep } from "./history";
 export const UNDO_MINUTES = 15;
 
 const history = createHistory({ windowMs: UNDO_MINUTES * 60_000, max: 50 });
-let busy = false;
+
+/**
+ * Undo and redo run one after another: Ctrl+Y pressed while an undo still waits for the server redoes it once it is
+ * done (instead of finding nothing to redo yet).
+ */
+let queue: Promise<void> = Promise.resolve();
+function inTurn(task: () => Promise<void>): Promise<void> {
+  const run = queue.then(task, task);
+  queue = run.catch(() => undefined);
+  return run;
+}
 
 /** Thrown by an undo or redo that can't be done any more (the playlist changed meanwhile…), with the reason. */
 export class UndoConflict extends Error {}
@@ -23,8 +33,6 @@ export function recordChange(label: string, undo: () => Promise<void>, redo: () 
 }
 
 async function perform(step: UndoStep, direction: "undo" | "redo"): Promise<void> {
-  if (busy) return;
-  busy = true;
   try {
     await (direction === "undo" ? step.undo() : step.redo());
     if (direction === "undo") {
@@ -37,39 +45,43 @@ async function perform(step: UndoStep, direction: "undo" | "redo"): Promise<void
   } catch (error) {
     history.forget(step);
     toast.error(errorMessage(error, direction === "undo" ? `Couldn’t undo: ${step.label}` : `Couldn’t redo: ${step.label}`));
-  } finally {
-    busy = false;
   }
 }
 
 /** Takes back the latest change (Ctrl+Z). */
-export async function undoLast(): Promise<void> {
-  const step = history.peekUndo();
-  if (!step) {
-    toast.info(`Nothing to undo. Changes can be undone for ${UNDO_MINUTES} minutes.`);
-    return;
-  }
-  await perform(step, "undo");
+export function undoLast(): Promise<void> {
+  return inTurn(async () => {
+    const step = history.peekUndo();
+    if (!step) {
+      toast.info(`Nothing to undo. Changes can be undone for ${UNDO_MINUTES} minutes.`);
+      return;
+    }
+    await perform(step, "undo");
+  });
 }
 
 /** Takes back one change (a toast's Undo button), if it can still be undone. */
-export async function undoStep(id: number): Promise<void> {
-  const step = history.find(id);
-  if (!step) {
-    toast.info(`That can’t be undone any more: changes can be undone for ${UNDO_MINUTES} minutes.`);
-    return;
-  }
-  await perform(step, "undo");
+export function undoStep(id: number): Promise<void> {
+  return inTurn(async () => {
+    const step = history.find(id);
+    if (!step) {
+      toast.info(`That can’t be undone any more: changes can be undone for ${UNDO_MINUTES} minutes.`);
+      return;
+    }
+    await perform(step, "undo");
+  });
 }
 
 /** Makes the last undone change again (Ctrl+Y or Ctrl+Shift+Z). */
-export async function redoLast(): Promise<void> {
-  const step = history.peekRedo();
-  if (!step) {
-    toast.info("Nothing to redo.");
-    return;
-  }
-  await perform(step, "redo");
+export function redoLast(): Promise<void> {
+  return inTurn(async () => {
+    const step = history.peekRedo();
+    if (!step) {
+      toast.info("Nothing to redo.");
+      return;
+    }
+    await perform(step, "redo");
+  });
 }
 
 /**

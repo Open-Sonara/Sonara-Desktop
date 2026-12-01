@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ALBUM_ID, startFakeSonara, TOKEN, TRACK_IDS } from "./fake-sonara";
-import { audioState, launchApp, readJson, signIn } from "./fixtures";
+import { audioState, IN_BACKGROUND, launchApp, readJson, signIn } from "./fixtures";
 
 test("signs in with the app's own form; the token stays in the main process", async () => {
   const server = await startFakeSonara();
@@ -267,20 +267,28 @@ test("the Now Playing button opens Now Playing in the window; full screen is its
     await window.waitForTimeout(500);
     expect(await windowFull()).toBe(false);
 
-    await nowPlaying.getByRole("button", { name: "Full screen", exact: true }).click();
-    await expect.poll(windowFull).toBe(true);
-    await nowPlaying.getByRole("button", { name: "Exit full screen" }).click();
-    await expect.poll(windowFull).toBe(false);
-    await expect(nowPlaying).toBeVisible();
+    // Real full screen would cover the screen of whoever runs the tests in the background: checked where the window
+    // is shown (CI, or E2E_VISIBLE=1).
+    if (!IN_BACKGROUND) {
+      await nowPlaying.getByRole("button", { name: "Full screen", exact: true }).click();
+      await expect.poll(windowFull).toBe(true);
+      await nowPlaying.getByRole("button", { name: "Exit full screen" }).click();
+      await expect.poll(windowFull).toBe(false);
+      await expect(nowPlaying).toBeVisible();
+    } else {
+      await expect(nowPlaying.getByRole("button", { name: "Full screen", exact: true })).toBeVisible();
+    }
 
     await nowPlaying.getByRole("button", { name: "Close the Now Playing view" }).click();
     await expect(nowPlaying).toBeHidden();
     expect(await windowFull()).toBe(false);
 
-    await window.keyboard.press("F11");
-    await expect.poll(windowFull).toBe(true);
-    await window.keyboard.press("F11");
-    await expect.poll(windowFull).toBe(false);
+    if (!IN_BACKGROUND) {
+      await window.keyboard.press("F11");
+      await expect.poll(windowFull).toBe(true);
+      await window.keyboard.press("F11");
+      await expect.poll(windowFull).toBe(false);
+    }
   } finally {
     await app.close();
     await server.close();
@@ -756,6 +764,23 @@ test("signing out forgets the session", async () => {
   } finally {
     await app.close();
     await server.close();
+  }
+});
+
+test("runs out of sight on a developer's computer", async () => {
+  test.skip(!IN_BACKGROUND, "The window is shown on CI and with E2E_VISIBLE=1.");
+  const { app, window } = await launchApp();
+  try {
+    await window.getByLabel("Server address").waitFor();
+    const state = await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]!;
+      return { x: win.getBounds().x, visible: win.isVisible(), focused: win.isFocused() };
+    });
+    expect(state.x).toBeLessThan(-10_000);
+    expect(state.visible).toBe(true);
+    expect(state.focused).toBe(false);
+  } finally {
+    await app.close();
   }
 });
 
