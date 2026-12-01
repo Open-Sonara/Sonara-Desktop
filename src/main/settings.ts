@@ -24,6 +24,8 @@ export interface Settings {
   zoomLevel: number;
   /** Chromium's GPU acceleration; off helps with graphics drivers that misbehave. Applies after a restart. */
   hardwareAcceleration: boolean;
+  /** Show what’s playing on Discord (off unless turned on: it shares what the person listens to). */
+  discordPresence: boolean;
 }
 
 export const MAX_SERVERS = 20;
@@ -37,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   presetApplied: null,
   zoomLevel: 0,
   hardwareAcceleration: true,
+  discordPresence: false,
 };
 
 /** An http(s) origin exactly as `URL.origin` writes it, or null. */
@@ -95,6 +98,7 @@ export function parseSettings(raw: unknown): Settings {
     presetApplied: typeof r.presetApplied === "string" && r.presetApplied.length <= 2048 ? r.presetApplied : null,
     zoomLevel: zoom,
     hardwareAcceleration: r.hardwareAcceleration !== false,
+    discordPresence: r.discordPresence === true,
   };
 }
 

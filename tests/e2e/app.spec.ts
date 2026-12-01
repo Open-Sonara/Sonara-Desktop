@@ -1,3 +1,6 @@
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { ALBUM_ID, startFakeSonara, TOKEN, TRACK_IDS } from "./fake-sonara";
 import { audioState, IN_BACKGROUND, launchApp, readJson, signIn } from "./fixtures";
@@ -707,6 +710,54 @@ test("lyrics changed on the website show up when the app's window comes back to 
   }
 });
 
+test("shows what's playing on Discord when that's turned on, and clears it when paused", async () => {
+  // A stand-in for the Discord app on this computer, on a pipe of its own (never the real Discord).
+  const pipe = process.platform === "win32" ? `\\\\?\\pipe\\sonara-e2e-discord-${process.pid}-${Date.now()}` : join(tmpdir(), `sonara-e2e-discord-${process.pid}-${Date.now()}`);
+  const frames: { op: number; data: { cmd?: string; client_id?: string; args?: { activity: Record<string, unknown> | null } } }[] = [];
+  const discord = createServer((socket) => {
+    let buffer: Buffer = Buffer.alloc(0);
+    socket.on("data", (chunk: Buffer) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      while (buffer.length >= 8 && buffer.length >= 8 + buffer.readInt32LE(4)) {
+        const length = buffer.readInt32LE(4);
+        const frame = { op: buffer.readInt32LE(0), data: JSON.parse(buffer.subarray(8, 8 + length).toString("utf8")) };
+        buffer = buffer.subarray(8 + length);
+        frames.push(frame);
+        if (frame.op === 0) {
+          const ready = Buffer.from(JSON.stringify({ cmd: "DISPATCH", evt: "READY", data: {} }));
+          const header = Buffer.alloc(8);
+          header.writeInt32LE(1, 0);
+          header.writeInt32LE(ready.length, 4);
+          socket.write(Buffer.concat([header, ready]));
+        }
+      }
+    });
+  });
+  await new Promise<void>((done) => discord.listen(pipe, () => done()));
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp(undefined, { SONARA_DESKTOP_DISCORD_APP_ID: "e2e-app", SONARA_DESKTOP_DISCORD_IPC: pipe });
+  const activities = () => frames.filter((f) => f.data.cmd === "SET_ACTIVITY").map((f) => f.data.args?.activity ?? null);
+  try {
+    await signIn(window, server.origin);
+    await window.goto("sonara-app://app/#/settings");
+    await window.getByRole("main").getByRole("switch", { name: "Show what you’re listening to on Discord" }).click();
+    await expect(window.getByTestId("discord-status")).toHaveText("Connected to Discord.");
+    expect(frames[0]).toMatchObject({ op: 0, data: { client_id: "e2e-app" } });
+
+    await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await expect.poll(() => activities().at(-1)).toMatchObject({ type: 2, details: "Night Drive", state: "Aurora Lane", assets: { large_text: "City Lights" } });
+    expect(activities().at(-1)?.timestamps).toBeTruthy();
+
+    await window.getByRole("contentinfo", { name: "Player" }).getByRole("button", { name: "Pause", exact: true }).click();
+    await expect.poll(() => activities().at(-1)).toBeNull();
+  } finally {
+    await app.close();
+    await server.close();
+    await new Promise<void>((done) => discord.close(() => done()));
+  }
+});
+
 test("a server error on a page names its reference, for the server log", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();
@@ -867,13 +918,15 @@ test("runs out of sight on a developer's computer", async () => {
   const { app, window } = await launchApp();
   try {
     await window.getByLabel("Server address").waitFor();
-    const state = await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows()[0]!;
-      return { x: win.getBounds().x, visible: win.isVisible(), focused: win.isFocused() };
-    });
-    expect(state.x).toBeLessThan(-10_000);
-    expect(state.visible).toBe(true);
-    expect(state.focused).toBe(false);
+    const state = () =>
+      app.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0]!;
+        return { x: win.getBounds().x, visible: win.isVisible(), focused: win.isFocused() };
+      });
+    // Shown (off-screen) once it has drawn, which can take a moment on a busy machine.
+    await expect.poll(async () => (await state()).visible).toBe(true);
+    expect((await state()).x).toBeLessThan(-10_000);
+    expect((await state()).focused).toBe(false);
   } finally {
     await app.close();
   }

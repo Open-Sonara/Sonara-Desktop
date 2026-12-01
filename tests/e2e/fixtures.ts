@@ -15,7 +15,7 @@ export interface LaunchedApp {
 }
 
 /** Starts the built app (dist/) with its own data folder; pass `userData` again to simulate a restart. */
-export async function launchApp(userData = mkdtempSync(join(tmpdir(), "sonara-desktop-e2e-"))): Promise<LaunchedApp> {
+export async function launchApp(userData = mkdtempSync(join(tmpdir(), "sonara-desktop-e2e-")), extraEnv: Record<string, string> = {}): Promise<LaunchedApp> {
   // Linux CI runners often run jobs as root or without user namespaces, where Chromium's sandbox can't start.
   const linuxCi = process.platform === "linux" && Boolean(process.env.CI);
   const app = await electron.launch({
@@ -28,6 +28,9 @@ export async function launchApp(userData = mkdtempSync(join(tmpdir(), "sonara-de
       SONARA_DESKTOP_E2E_EXTERNAL_LOG: join(userData, "external-links.txt"),
       // On a developer’s computer the window stays out of sight (E2E_VISIBLE=1 shows it); CI shows it as usual.
       ...(IN_BACKGROUND ? { SONARA_DESKTOP_E2E_BACKGROUND: "1" } : {}),
+      // Never the real Discord: a test that wants one passes its own stand-in.
+      SONARA_DESKTOP_DISCORD_IPC: process.platform === "win32" ? "\\\\?\\pipe\\sonara-e2e-no-discord" : join(tmpdir(), "sonara-e2e-no-discord"),
+      ...extraEnv,
     },
   });
   const window = await app.firstWindow();

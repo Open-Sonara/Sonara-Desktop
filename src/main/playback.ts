@@ -1,4 +1,4 @@
-import type { PlaybackState } from "../shared/ipc";
+import type { PlaybackState, PresenceState } from "../shared/ipc";
 
 const TEXT_LIMIT = 200;
 
@@ -22,6 +22,17 @@ export function parsePlayback(raw: unknown): PlaybackState | null {
     artist: text(r.artist),
     device: text(r.device),
   };
+}
+
+function millis(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value < 86_400_000 ? Math.round(value) : null;
+}
+
+/** A report for the Discord status, checked field by field (null when it isn’t one). */
+export function parsePresence(raw: unknown): PresenceState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  return { playing: r.playing === true, title: text(r.title), artist: text(r.artist), album: text(r.album), durationMs: millis(r.durationMs), positionMs: millis(r.positionMs) };
 }
 
 /** "Title — Artist", "Title", or null. */

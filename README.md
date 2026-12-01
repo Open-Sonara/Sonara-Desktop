@@ -62,12 +62,13 @@ Servers with a certificate Windows doesn't trust (self-signed) can't be used ove
 | Videos | A song's music video, when the server has one: Sonara's own files in the app, YouTube, Vimeo and Dailymotion in their players. |
 | Sonara Connect | Play on your other devices, control them, and let them play here (the app shows up as this computer). |
 | Downloads | Download albums, playlists and Liked Songs. They play from this computer, also without a connection to your server; the player opens offline with your downloads when the server can't be reached. |
+| Discord | “Listening to Sonara” with the song, artist, album and progress in your Discord status (turn it on in Settings), also for music you play on your other devices, the website included. |
 | Windows | Media keys and the Windows media overlay, previous/play/next under the taskbar thumbnail, a tray icon (keep playing when the window is closed), open when you sign in. |
 | Keyboard | Space plays and pauses, Ctrl+Up/Down change the volume, Ctrl+K searches, Ctrl+F searches in a playlist or Liked Songs, F11 goes full screen, Alt+Left/Right or the mouse's back/forward buttons go back and forward, Ctrl+= / Ctrl+- / Ctrl+0 zoom. The full list is in Settings. |
 
 ## Privacy and security
 
-- The app talks to the servers you add and, for updates, to GitHub. Nothing else, apart from YouTube, Vimeo or Dailymotion when you watch a video from there.
+- The app talks to the servers you add and, for updates, to GitHub. Nothing else, apart from YouTube, Vimeo or Dailymotion when you watch a video from there. With the Discord status turned on, it tells the Discord app on this computer what’s playing (the song, artist and album); it never sends your server’s address or covers.
 - The window only ever shows the app's own pages. Your session token stays in the app's main process (encrypted with Windows' data protection): it adds the token to requests to your server, and the pages never see it.
 - Single sign-on and the demo use the server's sign-in page in a separate window with its own, throwaway storage.
 

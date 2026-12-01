@@ -25,6 +25,7 @@ export const Channels = {
   offlineOpenFolder: "offline:open-folder",
   notify: "app:notify",
   relaunch: "app:relaunch",
+  setPresence: "app:presence",
 } as const;
 
 export interface SavedServer {
@@ -74,7 +75,9 @@ export interface AppState {
   servers: SavedServer[];
   /** An address handed over by a `sonara://connect` link or the installer, waiting for the person to confirm. */
   prefill: string | null;
-  preferences: { closeToTray: boolean; openAtLogin: boolean; openAtLoginSupported: boolean; hardwareAcceleration: boolean };
+  preferences: { closeToTray: boolean; openAtLogin: boolean; openAtLoginSupported: boolean; hardwareAcceleration: boolean; discordPresence: boolean };
+  /** Showing what’s playing on Discord: offered when the app knows Sonara’s Discord application. */
+  discord: { available: boolean; status: DiscordStatus };
   /** Hardware acceleration was changed since the app started: it applies after a restart. */
   restartNeeded: boolean;
   update: UpdateState;
@@ -94,4 +97,18 @@ export interface PlaybackState {
 
 export type PlaybackCommand = "toggle" | "next" | "previous";
 
-export type AppPreference = "closeToTray" | "openAtLogin" | "hardwareAcceleration";
+export type AppPreference = "closeToTray" | "openAtLogin" | "hardwareAcceleration" | "discordPresence";
+
+/** Where the Discord status stands: turned off, reaching Discord, shown, Discord not open on this computer… */
+export type DiscordStatus = "off" | "unavailable" | "connecting" | "connected" | "not-running" | "error";
+
+/** What the player reports for the Discord status: the song playing (on this computer or a device it controls). */
+export interface PresenceState {
+  playing: boolean;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  durationMs: number | null;
+  /** Where the song was when this was sent (Discord counts on from there). */
+  positionMs: number | null;
+}

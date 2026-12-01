@@ -37,6 +37,10 @@ describe("parseSettings", () => {
     expect(parseSettings({}).hardwareAcceleration).toBe(true);
     expect(parseSettings({ hardwareAcceleration: "no" }).hardwareAcceleration).toBe(true);
     expect(parseSettings({ hardwareAcceleration: false }).hardwareAcceleration).toBe(false);
+    // Showing what plays on Discord shares it: off until turned on.
+    expect(parseSettings({}).discordPresence).toBe(false);
+    expect(parseSettings({ discordPresence: "yes" }).discordPresence).toBe(false);
+    expect(parseSettings({ discordPresence: true }).discordPresence).toBe(true);
   });
 
   it("caps the zoom level", () => {

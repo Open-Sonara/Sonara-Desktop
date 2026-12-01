@@ -1,7 +1,8 @@
 import type { OfflineState, OfflineUser } from "../../main/offline-store";
 import type { OfflineKind, OfflineQuality } from "@/lib/offline/bookkeeping";
 import type { Track } from "@/lib/player/types";
-import type { AppPreference, AppState, ConnectResult, PlaybackCommand, PlaybackState } from "../../shared/ipc";
+import type { AppPreference, AppState, ConnectResult, PlaybackCommand, PlaybackState, PresenceState } from "../../shared/ipc";
+export type { DiscordStatus } from "../../shared/ipc";
 
 export type { AppState, ConnectResult, OfflineState, PlaybackCommand, PlaybackState };
 
@@ -27,6 +28,8 @@ export interface DesktopApi {
   signInWithBrowser(): Promise<{ ok: boolean }>;
   signOut(): Promise<AppState>;
   setPlayback(state: PlaybackState): void;
+  /** What Discord shows (null: nothing playing). */
+  setPresence(state: PresenceState | null): void;
   onCommand(handler: (command: PlaybackCommand) => void): () => void;
   openExternal(url: string): void;
   setPreference(name: AppPreference, value: boolean): Promise<AppState>;
@@ -64,6 +67,7 @@ const missing: DesktopApi = {
   signInWithBrowser: unavailable,
   signOut: unavailable,
   setPlayback: () => {},
+  setPresence: () => {},
   onCommand: () => () => {},
   openExternal: () => {},
   setPreference: unavailable,

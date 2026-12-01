@@ -7,7 +7,7 @@ import { Page } from "@/components/page";
 import { useLyricsPrefs } from "@/components/player/use-lyrics-prefs";
 import { usePlaybackPrefs } from "@/components/player/use-playback-prefs";
 import { Button, PageTitle } from "@/components/ui";
-import { desktop, openExternal } from "@/desktop/api";
+import { desktop, openExternal, type DiscordStatus } from "@/desktop/api";
 import { useLoadedAppState } from "@/desktop/app-state";
 import { useDownloads } from "@/features/offline/use-offline";
 import { useAppPrefs } from "@/features/settings/app-prefs";
@@ -402,6 +402,37 @@ function NotificationsSection() {
   );
 }
 
+const DISCORD_STATUS: Record<DiscordStatus, string> = {
+  off: "",
+  unavailable: "",
+  connecting: "Connecting to Discord…",
+  connected: "Connected to Discord.",
+  "not-running": "Discord isn’t open on this computer. Sonara connects when it is.",
+  error: "Discord didn’t accept the status.",
+};
+
+/** Showing what’s playing on Discord ("Listening to Sonara"), through the Discord app on this computer. */
+function DiscordSection() {
+  const state = useLoadedAppState();
+  if (!state.discord.available) return null;
+  const status = state.preferences.discordPresence ? DISCORD_STATUS[state.discord.status] : "";
+  return (
+    <Section title="Discord">
+      <ToggleRow
+        label="Show what you’re listening to on Discord"
+        description="Your Discord status says “Listening to Sonara” with the song, its artist and how far along it is, also for music you play on your other devices (the website too) while Sonara runs here. Needs the Discord app on this computer."
+        checked={state.preferences.discordPresence}
+        onChange={(value) => void desktop().setPreference("discordPresence", value)}
+      />
+      {status && (
+        <p className="-mt-2 pb-2 text-xs text-muted" data-testid="discord-status">
+          {status}
+        </p>
+      )}
+    </Section>
+  );
+}
+
 function WindowSection() {
   const state = useLoadedAppState();
   return (
@@ -552,6 +583,7 @@ export function SettingsPage() {
         <VideosSection />
         <LibrarySection />
         <NotificationsSection />
+        <DiscordSection />
         <WindowSection />
         <StorageSection />
         <CompatibilitySection />

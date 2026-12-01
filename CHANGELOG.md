@@ -4,6 +4,9 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Added
+- Discord: turn on **Settings → Discord → Show what you’re listening to on Discord** and your Discord status says “Listening to Sonara” with the song, its artist, its album and how far along it is, through the Discord app on this computer. Music you play on your other devices (the website too) shows while Sonara runs here, since it follows them through Sonara Connect. It clears when the music pauses, and it’s off until you turn it on.
+
 ## [0.6.0] - 2026-12-01
 
 The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.

@@ -29,7 +29,7 @@ import { decideNavigation, decideNewWindow, originOf } from "./navigation";
 import { OfflineStore, streamedTrackId, type SaveRequest } from "./offline-store";
 import { allowPermission } from "./permissions";
 import { readInstallerPreset, setAppUserModelId, setTaskbarButtons } from "./platform/windows";
-import { parsePlayback, trayTooltip } from "./playback";
+import { parsePlayback, parsePresence, trayTooltip } from "./playback";
 import { proxyToServer } from "./proxy";
 import { findDeepLink, parseDeepLink, parseServerAddress } from "./server-address";
 import { checkCandidates, type FetchLike } from "./server-check";
@@ -38,6 +38,7 @@ import { signInWithServerPage } from "./sign-in-window";
 import { trayMenuTemplate } from "./tray-menu";
 import { Updater } from "./updater";
 import { upstreamRequest } from "./upstream";
+import { DiscordPresence, discordAppId } from "./discord";
 import { initialBounds, MIN_SIZE } from "./window-state";
 
 /**
@@ -71,6 +72,7 @@ export class DesktopApp {
   private readonly assetsDir = join(__dirname, "assets");
   private readonly platformName = PLATFORM_NAMES[process.platform] ?? process.platform;
   private startedWithAcceleration = true;
+  private discord: DiscordPresence | null = null;
 
   start(argv: readonly string[]): void {
     const userData = app.getPath("userData");
@@ -83,6 +85,8 @@ export class DesktopApp {
       decrypt: (stored) => safeStorage.decryptString(Buffer.from(stored, "base64")),
     });
     this.offline = new OfflineStore(join(userData, "offline"), () => this.offlineChangedSoon());
+    this.discord = new DiscordPresence(discordAppId(), () => this.emitChanged());
+    if (discordAppId()) this.discord.setEnabled(this.store.get().discordPresence);
     this.log.info(`Sonara ${app.getVersion()} starting (Electron ${process.versions.electron})`);
 
     if (process.platform === "win32") setAppUserModelId();
@@ -151,7 +155,9 @@ export class DesktopApp {
         openAtLogin: this.openAtLogin(),
         openAtLoginSupported: app.isPackaged,
         hardwareAcceleration: settings.hardwareAcceleration,
+        discordPresence: settings.discordPresence,
       },
+      discord: { available: Boolean(discordAppId()), status: this.discord?.status ?? "off" },
       restartNeeded: settings.hardwareAcceleration !== this.startedWithAcceleration,
       update: this.updater.state,
     };
@@ -477,6 +483,10 @@ export class DesktopApp {
     if (name === "closeToTray") this.store.update((s) => ({ ...s, closeToTray: value }));
     if (name === "openAtLogin" && app.isPackaged) app.setLoginItemSettings({ openAtLogin: value, args: [HIDDEN_ARG] });
     if (name === "hardwareAcceleration") this.store.update((s) => ({ ...s, hardwareAcceleration: value }));
+    if (name === "discordPresence") {
+      this.store.update((s) => ({ ...s, discordPresence: value }));
+      this.discord?.setEnabled(value);
+    }
     this.refreshTray();
     this.emitChanged();
   }
@@ -655,11 +665,12 @@ export class DesktopApp {
       return this.appState();
     });
     handle(Channels.setPreference, (name, value) => {
-      if ((name === "closeToTray" || name === "openAtLogin" || name === "hardwareAcceleration") && typeof value === "boolean") this.setPreference(name, value);
+      if ((name === "closeToTray" || name === "openAtLogin" || name === "hardwareAcceleration" || name === "discordPresence") && typeof value === "boolean") this.setPreference(name, value);
       return this.appState();
     });
     on(Channels.checkForUpdates, () => this.updater.check(true));
     on(Channels.setPlayback, (raw) => this.setPlayback(parsePlayback(raw)));
+    on(Channels.setPresence, (raw) => this.discord?.update(parsePresence(raw)));
     on(Channels.openExternal, (url) => {
       if (typeof url === "string") this.openExternal(url);
     });

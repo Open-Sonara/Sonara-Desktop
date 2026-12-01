@@ -4,7 +4,7 @@
  * preload) sees nothing. The main process checks the sender of every message as well.
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import { Channels, type AppPreference, type AppState, type ConnectResult, type PlaybackCommand, type PlaybackState } from "../shared/ipc";
+import { Channels, type AppPreference, type AppState, type ConnectResult, type PlaybackCommand, type PlaybackState, type PresenceState } from "../shared/ipc";
 
 function subscribe<T>(channel: string, handler: (value: T) => void): () => void {
   if (typeof handler !== "function") return () => {};
@@ -26,6 +26,7 @@ if (window.location.protocol === "sonara-app:" && window.location.host === "app"
     signInWithBrowser: (): Promise<{ ok: boolean }> => ipcRenderer.invoke(Channels.signInWithBrowser),
     signOut: (): Promise<AppState> => ipcRenderer.invoke(Channels.signOut),
     setPlayback: (state: PlaybackState) => ipcRenderer.send(Channels.setPlayback, state),
+    setPresence: (state: PresenceState | null) => ipcRenderer.send(Channels.setPresence, state),
     onCommand: (handler: (command: PlaybackCommand) => void) => subscribe(Channels.command, handler),
     openExternal: (url: string) => ipcRenderer.send(Channels.openExternal, String(url)),
     setPreference: (name: AppPreference, value: boolean): Promise<AppState> => ipcRenderer.invoke(Channels.setPreference, name, Boolean(value)),
