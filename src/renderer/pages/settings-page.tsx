@@ -20,16 +20,23 @@ import type { StreamingQuality, VideoPreferences } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/auth-provider";
 import { OFFLINE_QUALITIES, type OfflineQuality } from "@/lib/offline/bookkeeping";
 import { LYRICS_SIZES, type LyricsAlign, type LyricsSize } from "@/lib/player/lyrics-display";
-import { MAX_CROSSFADE_S, SPEEDS, type NormalizationMode } from "@/lib/player/sound";
+import { MAX_CROSSFADE_S, SPEEDS, type NormalizationMode, type PreloadNext } from "@/lib/player/sound";
 import { cn } from "@/lib/utils";
 import { formatBytes } from "@/lib/utils/format";
 import { navigate } from "@/router";
 
 const STREAMING_QUALITIES: { value: StreamingQuality; label: string }[] = [
   { value: "original", label: "Original (lossless when the file is)" },
+  { value: "lossless", label: "Lossless only (other files as they are)" },
   { value: "high", label: "High (about 320 kbps)" },
   { value: "standard", label: "Standard (about 160 kbps)" },
   { value: "data_saver", label: "Data saver (about 96 kbps)" },
+];
+
+const PRELOAD: { value: PreloadNext; label: string; hint: string }[] = [
+  { value: "auto", label: "Automatically", hint: "While a song plays, the next one loads, except on a connection reported as cellular or with Data Saver on." },
+  { value: "always", label: "Always", hint: "While a song plays, the next one loads, on every connection." },
+  { value: "off", label: "Never", hint: "Each song starts loading when it begins: there can be a short gap between songs, and no crossfade into the next one." },
 ];
 
 const SHORTCUTS: [keys: string[], action: string][] = [
@@ -230,7 +237,10 @@ function AudioQualitySection() {
     onError: (error) => toast.error(errorMessage(error, "Couldn’t save the streaming quality.")),
   });
   const streaming = save.isPending && save.variables ? save.variables : preferences?.streaming_quality;
-  const streamingOptions = streaming === "custom" ? [...STREAMING_QUALITIES, { value: "custom" as const, label: "Custom (set on the web)" }] : STREAMING_QUALITIES;
+  // "Lossless only" is for servers that know it (Phase 34; their preferences also have a quality for away from home).
+  const losslessKnown = Boolean(preferences && "remote_streaming_quality" in preferences) || streaming === "lossless";
+  const offered = STREAMING_QUALITIES.filter((q) => q.value !== "lossless" || losslessKnown);
+  const streamingOptions = streaming === "custom" ? [...offered, { value: "custom" as const, label: "Custom (set on the web)" }] : offered;
   return (
     <Section title="Audio quality">
       {preferences && streaming && (
@@ -305,6 +315,14 @@ function PlaybackSection() {
           onChange={(preamp_db) => update({ preamp_db })}
         />
       )}
+      <SelectRow
+        label="Buffer the next song"
+        description={PRELOAD.find((p) => p.value === prefs.preload_next)?.hint}
+        value={prefs.preload_next}
+        options={PRELOAD.map((p) => ({ value: p.value, label: p.label }))}
+        disabled={!ready}
+        onChange={(preload_next) => update({ preload_next: preload_next as PreloadNext })}
+      />
       <SelectRow
         label="Playback speed"
         value={String(prefs.speed)}

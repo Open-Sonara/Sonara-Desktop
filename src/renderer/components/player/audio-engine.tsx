@@ -6,7 +6,19 @@ import { toast } from "sonner";
 import { playbackApi, tracksApi } from "@/lib/api/endpoints";
 import { isApiError } from "@/lib/api/errors";
 import { skipToast, type SkipReason } from "@/lib/storage/availability";
-import { availabilityFromError, decideRecovery, isProxied, shouldInvestigate, streamTrackId, withProxy } from "@/lib/player/stream-recovery";
+import {
+  availabilityFromError,
+  decideRecovery,
+  denialFromError,
+  denialToast,
+  isProxied,
+  preloadAllowed as serverAllowsPreload,
+  rememberStreamLimits,
+  shouldInvestigate,
+  streamTrackId,
+  withProxy,
+  type Denial,
+} from "@/lib/player/stream-recovery";
 import { endedWithoutPlaying } from "@/lib/player/ended";
 import { ListeningReporter } from "@/lib/player/listening-reporter";
 import {
@@ -17,14 +29,18 @@ import {
 } from "@/lib/player/media-session";
 import {
   crossfadeStartAt,
+  currentConnection,
   normalizationGain,
   playableFormats,
+  preloadAllowed,
   preloadLeadSeconds,
   readPlaybackPrefs,
+  releaseMedia,
   shouldCrossfade,
   streamUrlWith,
   AUTOPLAY_BLOCKED_EVENT,
   type PlaybackPrefs,
+  type StreamPurpose,
 } from "@/lib/player/sound";
 import type { QueueEntry } from "@/lib/player/types";
 import { displayTimes, spanEnded, spanOf, toSourceTime, type Span } from "@/lib/player/segment";
@@ -327,12 +343,15 @@ export function AudioEngine() {
     };
 
     // ----- loading -----
-    const urlFor = (entry: QueueEntry, proxy = false) => {
-      const url = streamUrlWith(entry.track.segment?.source_stream_url ?? entry.track.stream_url, { formats: settings().formats, deviceId: useConnectStore.getState().deviceId });
+    const urlFor = (entry: QueueEntry, proxy = false, purpose?: StreamPurpose) => {
+      const url = streamUrlWith(entry.track.segment?.source_stream_url ?? entry.track.stream_url, { formats: settings().formats, deviceId: useConnectStore.getState().deviceId, purpose });
       return proxy ? withProxy(url) : url;
     };
-    /** Loads an entry. `retry` reloads the same entry after a failed stream (keeping its recovery count). */
-    const load = (d: Deck, entry: QueueEntry, fade: number, retry?: { proxy: boolean }) => {
+    /**
+     * Loads an entry. `retry` reloads the same entry after a failed stream (keeping its recovery count). `purpose`
+     * marks a load that buffers ahead (`prefetch`); the deck keeps that URL when its track comes up.
+     */
+    const load = (d: Deck, entry: QueueEntry, fade: number, retry?: { proxy: boolean }, purpose?: StreamPurpose) => {
       stopFade(d);
       if (retry && d.uid === entry.uid) d.proxy = retry.proxy;
       else {
@@ -351,7 +370,7 @@ export function AudioEngine() {
       d.reached = 0;
       d.norm = normFor(entry);
       d.fade = fade;
-      d.el.src = urlFor(entry, d.proxy);
+      d.el.src = urlFor(entry, d.proxy, purpose);
       d.el.preload = "auto";
       d.el.load();
       applySpeed(settings().prefs);
@@ -367,9 +386,21 @@ export function AudioEngine() {
       d.proxy = false;
       d.recoveries = 0;
       d.recovering = false;
-      d.el.pause();
-      d.el.removeAttribute("src");
-      d.el.load();
+      releaseMedia(d.el);
+    };
+    /**
+     * Phase 34: the deck the player just moved away from (a switch to the buffered deck, the end of a crossfade).
+     * Pausing alone lets the browser keep buffering the abandoned track; dropping the source stops that transfer.
+     * The deck's song and EQ stay (a video fading out may still sound through its chain); its events are ignored
+     * because it isn't the playing deck.
+     */
+    const release = (d: Deck) => {
+      stopFade(d);
+      d.uid = null;
+      d.fade = 1;
+      d.span = null;
+      d.recovering = false;
+      releaseMedia(d.el);
     };
 
     const playSafely = (d: Deck) => {
@@ -405,16 +436,20 @@ export function AudioEngine() {
       reportingUid = null;
     };
 
+    /** Phase 34: whether buffering ahead is allowed now (the listener's setting and the connection). */
+    const mayPreload = () => preloadAllowed(settings().prefs.preload_next, currentConnection());
     /** Buffers the next entry on the idle deck once the current track nears its end. */
     const maybePreload = (force = false) => {
       const state = store();
       const next = nextEntry(state);
       const d = deck();
-      if (!next || transitioning) return;
+      // Phase 34: the preload setting and the connection allow it, and the server didn't say not to load ahead (an
+      // allowance or a protective action turned prefetching off).
+      if (!next || transitioning || !mayPreload() || !serverAllowsPreload()) return;
       const shown = times(d);
       const remaining = (Number.isFinite(shown.duration) ? shown.duration : Infinity) - shown.position;
       if (!force && remaining > preloadLeadSeconds(settings().prefs.crossfade_s)) return;
-      if (idle().uid !== next.uid) load(idle(), next, 0);
+      if (idle().uid !== next.uid) load(idle(), next, 0, undefined, "prefetch");
     };
 
     // ----- store → decks -----
@@ -453,10 +488,10 @@ export function AudioEngine() {
             load(deck(), entry, 1);
           }
           if (old !== deck()) {
-            stopFade(old);
-            old.el.pause();
-            old.fade = 1;
-            old.uid = null;
+            // Phase 34: the track left behind stops downloading. A crossfade into it (going back mid-fade) is over:
+            // switching stopped its fade-out, whose end would have cleared `transitioning`.
+            release(old);
+            transitioning = false;
           }
           pendingSeek = state.seekRequest && state.seekRequest.time > 0 ? state.seekRequest.time : null;
           if (pendingSeek !== null && deck().el.readyState > 0) {
@@ -465,6 +500,9 @@ export function AudioEngine() {
           }
           applyLevels();
         }
+        // Phase 34: a buffered track that no longer comes next (a jump elsewhere in the queue) stops downloading.
+        const upcoming = nextEntry(state);
+        if (idle().uid && idle().uid !== upcoming?.uid && !transitioning) unload(idle());
         if (state.isPlaying) playSafely(deck());
         return;
       }
@@ -512,9 +550,8 @@ export function AudioEngine() {
       store().handleEnded();
       fadeTo(incoming, 1, seconds);
       fadeTo(old, 0, seconds, () => {
-        old.el.pause();
-        old.uid = null;
-        old.fade = 1;
+        // Phase 34: only now, after the fade, the old track stops downloading too.
+        if (old !== deck()) release(old);
         transitioning = false;
         applyLevels();
       });
@@ -562,7 +599,8 @@ export function AudioEngine() {
         deck().fade = 1;
         applyLevels();
         playSafely(deck());
-        d.uid = null;
+        // Phase 34: the finished deck lets go of its source (a part of a compilation would keep buffering the file).
+        release(d);
       }
       store().handleEnded();
       // The same song again without a seek (repeat all with a one-song queue): the sync leaves a deck that has
@@ -693,6 +731,21 @@ export function AudioEngine() {
       store().setPlaying(false);
       store().setStatus("error", `${text.message}.`);
     };
+    /** Phase 34: a stream the server refused on purpose: say why, never retry; move on when another track may play. */
+    const deny = (entry: QueueEntry, denial: Denial, skippable: boolean) => {
+      finishReport();
+      consecutiveSkips += 1;
+      const moveOn = skippable && selectCanNext(store()) && consecutiveSkips < store().queue.length;
+      const text = denialToast(entry.track.title, denial, moveOn);
+      toast.error(text.message, { description: text.description });
+      if (moveOn) {
+        store().next();
+        return;
+      }
+      consecutiveSkips = 0;
+      store().setPlaying(false);
+      store().setStatus("error", denial.message);
+    };
     /** Asks /stream-info how the failed stream is delivered and whether it can be read, then retries, skips or fails. */
     const recover = (d: Deck, entry: QueueEntry) => {
       const uid = entry.uid;
@@ -706,14 +759,21 @@ export function AudioEngine() {
       void tracksApi
         .streamInfo(streamTrackId(src) ?? entry.track.id, { formats: formats || undefined, device_id: deviceId ?? undefined })
         .then(
-          (info) => ({ delivery: info.delivery ?? null, availability: info.availability ?? null }),
-          (error: unknown) => ({ delivery: null, availability: availabilityFromError(isApiError(error) ? error : null) }),
+          (info) => {
+            rememberStreamLimits(info);
+            return { delivery: info.delivery ?? null, availability: info.availability ?? null, denial: null };
+          },
+          (error: unknown) => {
+            const apiError = isApiError(error) ? error : null;
+            return { delivery: null, availability: availabilityFromError(apiError), denial: denialFromError(apiError) };
+          },
         )
-        .then(({ delivery, availability }) => {
+        .then(({ delivery, availability, denial }) => {
           // The listener moved on meanwhile: nothing to do for this deck.
           if (d !== deck() || d.uid !== uid) return;
           d.recovering = false;
-          const action = decideRecovery({ proxied: isProxied(src), started, attempts: d.recoveries, delivery, availability: availability ?? entry.track.availability ?? null });
+          const action = decideRecovery({ proxied: isProxied(src), started, attempts: d.recoveries, delivery, availability: availability ?? entry.track.availability ?? null, denial });
+          if (action.kind === "denied") return deny(entry, action.denial, action.skip);
           if (action.kind === "skip") return skip(entry, action.reason);
           if (action.kind === "fail") return fail(d);
           // Retry the same stream URL (the API signs a fresh storage URL), through Sonara when it's the fallback,
@@ -815,7 +875,8 @@ export function AudioEngine() {
         active = 1 - active;
         currentUid = next.uid;
         setMediaMetadata(next.track);
-        old.uid = null;
+        // Phase 34: the song's deck sat paused behind the video; it lets go of its source now.
+        release(old);
         deck().fade = 0;
         applyLevels();
         playSafely(deck());
@@ -895,6 +956,8 @@ export function AudioEngine() {
       if (s.prefs.eq !== prev.prefs.eq) applyEq();
       if (s.prefs.speed !== prev.prefs.speed || s.speedOverride !== prev.speedOverride) applySpeed(s.prefs);
       if (s.prefs.normalization !== prev.prefs.normalization || s.prefs.preamp_db !== prev.prefs.preamp_db) refreshNorms();
+      // Phase 34: buffering ahead turned off: a track already buffering stops.
+      if (s.prefs.preload_next !== prev.prefs.preload_next && !mayPreload() && idle().uid && !transitioning) unload(idle());
     });
     applySpeed(settings().prefs);
     applyOutput();

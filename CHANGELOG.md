@@ -7,9 +7,12 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 ### Added
 - Songs’ own EQs, set on the website, play here too (on top of your equalizer or instead of it), and a crossfade keeps each song’s EQ. The equalizer offers the presets you saved on the website and has an on/off switch to compare. An equalizer made in the website’s advanced editor plays as it is; the 10 sliders say so, and moving one switches to the 10 bands.
 - Search shows the server’s top result, which can be a song: what’s named exactly what you typed, or what you play most (servers before Sonara 1.5 still get an artist or album picked here).
+- Settings → Playback → **Buffer the next song**: automatically, always or never (saved to your account). Settings → Audio quality offers **Lossless only** on servers that have it.
 
 ### Changed
 - The player is in step with the Sonara web app’s again (Sonara 1.4 and 1.5). A song whose file can’t be read the usual way (on a server that keeps music on remote storage) is tried again through the server, or skipped with a note saying why, instead of stopping the player.
+- Ready for Sonara’s storage bandwidth and cost protection (its next release): the next song loads ahead only when the server allows it, and downloads are asked for as downloads, so the server can tell playing, loading ahead and downloading apart. A song the server won’t stream (a quota reached, approval needed, too many streams at once…) shows the server’s reason, and the player moves on to one that can play. The player lets go of a song’s stream once the next one has taken over.
+- Downloads: a song whose file changed on the server is downloaded again at the next sync. When the server refuses downloads, the Downloads page says why, and stops trying the rest when the refusal is for every song.
 
 ## [0.8.3] - 2026-12-01
 

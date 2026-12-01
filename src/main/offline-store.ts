@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { artworkUrl, ARTWORK_SIZES } from "../renderer/lib/library/track-mapping";
 import {
+  changedTracks,
   collectionKey,
   offlineDownloadUrl,
   planSync,
@@ -15,7 +16,7 @@ import {
   type OfflineQuality,
 } from "../renderer/lib/offline/bookkeeping";
 import type { Track } from "../renderer/lib/player/types";
-import { headerValue, type UpstreamResponse } from "./upstream";
+import { headerValue, readLimited, type UpstreamResponse } from "./upstream";
 
 /**
  * Offline listening: downloaded tracks and their artwork as files in the app's data folder (one folder per server),
@@ -36,6 +37,8 @@ export interface OfflineTrackFile {
   savedAt: number;
   type: string;
   track: Track;
+  /** The saved file's media key (the download's `X-Sonara-Media-Key`, else the track's): tells when the file changed. */
+  media_key?: string | null;
 }
 
 interface OfflineIndex {
@@ -87,6 +90,8 @@ export interface SaveRequest {
 export type Fetcher = (path: string, signal?: AbortSignal) => Promise<UpstreamResponse>;
 
 const MIN_FREE_BYTES = 500 * 1024 * 1024;
+/** Refusals that apply to every song (the account's or the server's limits): the rest of the save isn't tried. */
+const STOPPING_REFUSALS = new Set(["offline_disabled", "quota_exhausted", "quota_unavailable", "approval_required", "playback_restricted", "cloud_playback_suspended"]);
 const TRACK_STREAM = /^\/api\/v1\/tracks\/([0-9a-fA-F-]{36})\/stream$/;
 
 const emptyIndex = (): OfflineIndex => ({ version: 1, user: null, collections: [], tracks: {}, art: {} });
@@ -119,6 +124,24 @@ export function streamedTrackId(pathname: string): string | null {
   return TRACK_STREAM.exec(pathname)?.[1]?.toLowerCase() ?? null;
 }
 
+/** Why the server refused a download: its error code and message. */
+interface Refusal {
+  message: string;
+  code: string;
+}
+
+/** The server's reason for refusing a download, or null when it gave none. */
+async function refusalOf(response: UpstreamResponse): Promise<Refusal | null> {
+  try {
+    const body = JSON.parse(await readLimited(response.body, 64 * 1024)) as { error?: { code?: unknown; message?: unknown } };
+    const { code, message } = body.error ?? {};
+    return typeof code === "string" && typeof message === "string" && message ? { code, message: message.slice(0, 300) } : null;
+  } catch {
+    response.body.resume();
+    return null;
+  }
+}
+
 export class OfflineStore {
   private dir: string | null = null;
   private index: OfflineIndex = emptyIndex();
@@ -128,6 +151,8 @@ export class OfflineStore {
   private freeBytes: number | null = null;
   private jobs: Promise<void> = Promise.resolve();
   private abort = new AbortController();
+  /** Why the server last refused a song's download (its message and code), while a save runs. */
+  private refusal: Refusal | null = null;
   /** The account signed in to this server (null: nobody, or not confirmed yet). */
   private account: string | null = null;
 
@@ -227,6 +252,11 @@ export class OfflineStore {
     });
   }
 
+  /** Resolves once the saves asked for so far are done. */
+  idle(): Promise<void> {
+    return this.jobs;
+  }
+
   async remove(key: string): Promise<void> {
     if (!this.open()) return;
     await this.forget(tracksOnlyIn(this.index.collections, key));
@@ -294,7 +324,9 @@ export class OfflineStore {
     this.problem = null;
 
     const trackIds = request.tracks.map((t) => t.id.toLowerCase());
-    const plan = planSync(this.index.collections, key, trackIds, new Set(Object.keys(this.index.tracks)));
+    // Songs whose file changed on the server since they were saved (a new version) are downloaded again.
+    const changed = changedTracks(new Map(Object.entries(this.index.tracks)), request.tracks.map((t) => ({ id: t.id.toLowerCase(), media_key: t.media_key })));
+    const plan = planSync(this.index.collections, key, trackIds, new Set(Object.keys(this.index.tracks)), changed);
     const previous = this.index.collections.find((c) => c.key === key);
     const collection: OfflineCollection = {
       key,
@@ -317,8 +349,9 @@ export class OfflineStore {
     this.onTrackProgress();
     this.onChange();
     await this.saveArtwork(request.artworkUrl, fetch, signal);
+    this.refusal = null;
 
-    for (const id of plan.download) {
+    for (const [index, id] of plan.download.entries()) {
       if (signal.aborted) {
         for (const left of plan.download) delete this.downloading[left];
         this.onTrackProgress();
@@ -333,11 +366,24 @@ export class OfflineStore {
       this.setTrack(id, null);
       if (ok) progress.done += 1;
       else progress.failed += 1;
+      // saveTrack sets it (TypeScript can't see that through the call).
+      const refused = this.refusal as Refusal | null;
+      if (!ok && refused && STOPPING_REFUSALS.has(refused.code)) {
+        // The server won't send any of them (offline downloads turned off, a quota reached…): stop asking.
+        const rest = plan.download.slice(index + 1);
+        for (const left of rest) this.setTrack(left, null);
+        progress.failed += rest.length;
+        this.onChange();
+        break;
+      }
       this.onChange();
     }
     if (progress.failed > 0) {
-      this.problem = `${progress.failed} of ${progress.total} tracks in “${request.name}” couldn’t be downloaded.`;
+      const refused = this.refusal as Refusal | null;
+      const why = refused ? ` ${refused.message}` : "";
+      this.problem = `${progress.failed} of ${progress.total} tracks in “${request.name}” couldn’t be downloaded.${why}`;
     }
+    this.refusal = null;
   }
 
   private async saveTrack(track: Track, request: SaveRequest, fetch: Fetcher, signal: AbortSignal): Promise<boolean> {
@@ -347,7 +393,7 @@ export class OfflineStore {
     try {
       const response = await fetch(offlineDownloadUrl(track.stream_url, request.quality, request.formats), signal);
       if (response.status !== 200) {
-        response.body.resume();
+        this.refusal = await refusalOf(response);
         return false;
       }
       // How much has arrived, for the ring next to the song (unknown when the server doesn’t say the size).
@@ -368,6 +414,7 @@ export class OfflineStore {
         savedAt: Date.now(),
         type: headerValue(response.headers, "content-type") ?? "audio/mpeg",
         track,
+        media_key: headerValue(response.headers, "x-sonara-media-key") ?? track.media_key ?? null,
       };
       await this.saveArtwork(track.artwork_url, fetch, signal);
       await this.persist();

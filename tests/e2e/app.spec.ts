@@ -1078,7 +1078,7 @@ test("the equalizer picks presets saved on the website, plays an advanced one as
 test("Settings: account settings save to the server, this computer's apply at once", async () => {
   const server = await startFakeSonara();
   const { app, window, userData } = await launchApp();
-  type Saved = { playback?: { eq_preset?: string; autoplay?: boolean; speed?: number }; lyrics?: { size?: string } };
+  type Saved = { playback?: { eq_preset?: string; autoplay?: boolean; speed?: number; preload_next?: string }; lyrics?: { size?: string } };
   const saved = () => server.preferences().preferences as Saved;
   try {
     await signIn(window, server.origin);
@@ -1093,6 +1093,10 @@ test("Settings: account settings save to the server, this computer's apply at on
     await expect.poll(() => saved().playback?.autoplay).toBe(false);
     await main.getByRole("combobox", { name: "Streaming quality" }).selectOption("high");
     await expect.poll(() => server.preferences().streaming_quality).toBe("high");
+    // "Lossless only" is offered by servers that know it; this one doesn't.
+    await expect(main.getByRole("combobox", { name: "Streaming quality" }).locator("option", { hasText: "Lossless only" })).toHaveCount(0);
+    await main.getByRole("combobox", { name: "Buffer the next song" }).selectOption("off");
+    await expect.poll(() => saved().playback?.preload_next).toBe("off");
     await main.getByRole("combobox", { name: "Text size" }).selectOption("xl");
     await expect.poll(() => saved().lyrics?.size).toBe("xl");
     await main.getByRole("switch", { name: "Switch to videos automatically" }).click();
