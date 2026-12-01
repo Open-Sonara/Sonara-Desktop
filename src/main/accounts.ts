@@ -12,6 +12,8 @@ interface StoredAccount {
   /** The session token, encrypted (base64) when the system offers encryption. */
   token: string;
   encrypted: boolean;
+  /** Whose session it is (the server's user id), once the server has said. Downloads open only for this account. */
+  userId?: string;
 }
 
 /**
@@ -28,7 +30,8 @@ export class AccountStore {
     try {
       const raw = JSON.parse(readFileSync(file, "utf8")) as { accounts?: Record<string, StoredAccount> };
       for (const [origin, account] of Object.entries(raw.accounts ?? {})) {
-        if (account && typeof account.token === "string" && typeof account.encrypted === "boolean") this.accounts[origin] = account;
+        if (!account || typeof account.token !== "string" || typeof account.encrypted !== "boolean") continue;
+        this.accounts[origin] = { token: account.token, encrypted: account.encrypted, ...(typeof account.userId === "string" && account.userId ? { userId: account.userId } : {}) };
       }
     } catch {
       // No accounts yet.
@@ -47,9 +50,27 @@ export class AccountStore {
     }
   }
 
+  /** The user the stored session belongs to, when the server has confirmed it (null: unknown, or signed out). */
+  user(origin: string): string | null {
+    return this.token(origin) ? (this.accounts[origin]?.userId ?? null) : null;
+  }
+
+  /**
+   * Records whose session `token` is (null: nobody). Ignored when the stored token changed meanwhile (someone signed
+   * out or in while the server was being asked).
+   */
+  setUser(origin: string, userId: string | null, token: string): void {
+    const account = this.accounts[origin];
+    if (!account || this.token(origin) !== token || (account.userId ?? null) === userId) return;
+    if (userId) account.userId = userId;
+    else delete account.userId;
+    this.save();
+  }
+
   setToken(origin: string, token: string | null): void {
     if (token === this.token(origin)) return;
     if (token) {
+      // A new session: whose it is stays unknown until the server says (another person may have signed in).
       const encrypted = this.codec.available();
       this.accounts[origin] = { token: encrypted ? this.codec.encrypt(token) : token, encrypted };
     } else {

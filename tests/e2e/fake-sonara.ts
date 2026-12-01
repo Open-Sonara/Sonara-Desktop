@@ -7,6 +7,8 @@ import type { AddressInfo } from "node:net";
  */
 
 export const TOKEN = "test-session-token";
+/** A second account on the same server (sam / secret), with a session of its own. */
+const SAM_TOKEN = "test-session-token-sam";
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 export const ALBUM_ID = "22222222-2222-4222-8222-222222222222";
 const ARTIST = { id: "33333333-3333-4333-8333-333333333333", name: "Aurora Lane" };
@@ -254,7 +256,11 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
   let videoPreferences = structuredClone(VIDEO_PREFERENCES);
   let historyEnabled = !options.historyOff;
   let plays: { played_at: string; played_ms: number; completed: boolean; track: (typeof TRACKS)[number] }[] = [];
-  const me = () => ({ ...session, user: { ...user, history_enabled: historyEnabled }, preferences });
+  const me = (asSam = false) => ({
+    ...session,
+    user: asSam ? { ...user, id: "11111111-1111-4111-8111-111111111112", username: "sam", display_name: "Sam" } : { ...user, history_enabled: historyEnabled },
+    preferences,
+  });
   const songs = new Map<string, { id: string; track: (typeof TRACKS)[number] | null; missing?: { title: string; artist: string } }[]>();
   const downloads: { id: string; state: string; progress: number; title: string; artist: string; target_playlist_id: string; track: (typeof TRACKS)[number] }[] = [];
   const descriptions = new Map<string, string>();
@@ -299,7 +305,8 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     }
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
-    const authorized = req.headers.authorization === `Bearer ${TOKEN}`;
+    const asSam = req.headers.authorization === `Bearer ${SAM_TOKEN}`;
+    const authorized = asSam || req.headers.authorization === `Bearer ${TOKEN}`;
     seen.push({ path: `${req.method} ${path}`, authorized });
     const body = req.method === "POST" || req.method === "PUT" || req.method === "PATCH" ? await readBody(req) : "";
 
@@ -308,8 +315,9 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     if (path === "/api/v1/auth/demo") return json(res, 200, { enabled: false, guest_hours: null, restricted: {} });
     if (path === "/api/v1/auth/login" && req.method === "POST") {
       const { username, password } = JSON.parse(body || "{}") as { username?: string; password?: string };
-      if (username !== "zoey" || password !== "secret") return json(res, 401, { error: { code: "invalid_credentials", message: "Wrong user name or password." } });
-      return json(res, 200, { ...me(), token: null }, { "set-cookie": `sonara_session=${TOKEN}; HttpOnly; Path=/; SameSite=Lax` });
+      if ((username !== "zoey" && username !== "sam") || password !== "secret") return json(res, 401, { error: { code: "invalid_credentials", message: "Wrong user name or password." } });
+      const sam = username === "sam";
+      return json(res, 200, { ...me(sam), token: null }, { "set-cookie": `sonara_session=${sam ? SAM_TOKEN : TOKEN}; HttpOnly; Path=/; SameSite=Lax` });
     }
     if (path === "/api/v1/auth/logout" && req.method === "POST") {
       res.writeHead(204, { "set-cookie": "sonara_session=; Max-Age=0; Path=/" });
@@ -318,7 +326,7 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
 
     if (!authorized) return json(res, 401, { error: { code: "not_authenticated", message: "Sign in first." } });
 
-    if (path === "/api/v1/auth/me") return json(res, 200, me());
+    if (path === "/api/v1/auth/me") return json(res, 200, me(asSam));
     if (path === "/api/v1/me" && req.method === "PATCH") {
       const patch = JSON.parse(body || "{}") as { history_enabled?: boolean };
       if (typeof patch.history_enabled === "boolean") historyEnabled = patch.history_enabled;

@@ -85,6 +85,57 @@ test("downloads an album and plays it with the server gone", async () => {
   }
 });
 
+test("downloads stay with the account that made them: not after signing out, not for someone else on the same server", async () => {
+  test.setTimeout(90_000);
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  // Where the player's song comes from: this computer's downloads, or the server (which wants a session).
+  const streamFrom = () =>
+    window.evaluate(async (id) => {
+      const response = await fetch(`/api/v1/tracks/${id}/stream`, { headers: { range: "bytes=0-1" } });
+      await response.arrayBuffer();
+      return response.headers.get("x-sonara-offline") ? "downloads" : response.status === 401 ? "signed out" : "server";
+    }, TRACK_IDS[0]!);
+  const signInAs = async (username: string) => {
+    await window.getByLabel("User name or e-mail").fill(username);
+    await window.getByLabel("Password").fill("secret");
+    await window.getByRole("button", { name: "Sign in", exact: true }).click();
+    await window.getByRole("main", { name: "Main" }).waitFor();
+  };
+  const signOut = async () => {
+    await window.getByRole("button", { name: /^Account:/ }).click();
+    await window.getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(window.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  };
+  try {
+    await signIn(window, server.origin);
+    await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+    await window.getByRole("button", { name: "Download City Lights" }).click();
+    await window.goto("sonara-app://app/#/downloads");
+    await expect(window.getByText(/2 of 2 songs/)).toBeVisible({ timeout: 20_000 });
+    expect(await streamFrom()).toBe("downloads");
+
+    await signOut();
+    expect(await streamFrom()).toBe("signed out");
+
+    // Someone else signing in on the same server sees none of them and streams from the server.
+    await signInAs("sam");
+    await window.goto("sonara-app://app/#/downloads");
+    await expect(window.getByText("Nothing downloaded yet")).toBeVisible();
+    await expect.poll(streamFrom).toBe("server");
+
+    // They're still there for the person who downloaded them.
+    await signOut();
+    await signInAs("zoey");
+    await window.goto("sonara-app://app/#/downloads");
+    await expect(window.getByText(/2 of 2 songs/)).toBeVisible({ timeout: 10_000 });
+    await expect.poll(streamFrom).toBe("downloads");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("creates, renames and deletes a playlist, and adds a divider, from Your Library", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();

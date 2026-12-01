@@ -50,6 +50,24 @@ describe("AccountStore", () => {
     const broken = { ...codec, decrypt: () => { throw new Error("other machine"); } };
     expect(new AccountStore(file, broken).token("https://a.example")).toBeNull();
   });
+
+  it("remembers whose session a token is, and forgets it with the token or for a new one", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "sonara-accounts-")), "accounts.json");
+    const store = new AccountStore(file, codec);
+    store.setToken("https://a.example", "session-1");
+    expect(store.user("https://a.example")).toBeNull();
+    store.setUser("https://a.example", "user-a", "session-1");
+    expect(new AccountStore(file, codec).user("https://a.example")).toBe("user-a");
+    // An answer about an older session doesn't count.
+    store.setToken("https://a.example", "session-2");
+    expect(store.user("https://a.example")).toBeNull();
+    store.setUser("https://a.example", "user-a", "session-1");
+    expect(store.user("https://a.example")).toBeNull();
+    store.setUser("https://a.example", "user-b", "session-2");
+    expect(store.user("https://a.example")).toBe("user-b");
+    store.setToken("https://a.example", null);
+    expect(store.user("https://a.example")).toBeNull();
+  });
 });
 
 describe("proxy helpers", () => {

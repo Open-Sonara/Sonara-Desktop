@@ -128,6 +128,8 @@ export class OfflineStore {
   private freeBytes: number | null = null;
   private jobs: Promise<void> = Promise.resolve();
   private abort = new AbortController();
+  /** The account signed in to this server (null: nobody, or not confirmed yet). */
+  private account: string | null = null;
 
   constructor(
     private readonly root: string,
@@ -145,6 +147,29 @@ export class OfflineStore {
     if (value) this.downloading[id] = value;
     else delete this.downloading[id];
     this.onTrackProgress();
+  }
+
+  /**
+   * Who is signed in (the server's user id; null: nobody, or not confirmed yet). Downloads are another account's
+   * until they match: hidden, and never played, so signing out or another person signing in doesn't hand them over.
+   */
+  setAccount(userId: string | null): void {
+    if (userId === this.account) return;
+    if (this.account !== null) {
+      // The previous account's downloads in progress stop (they would go on with the next person's session).
+      this.abort.abort();
+      this.abort = new AbortController();
+      this.progress = {};
+      this.downloading = {};
+      this.onTrackProgress();
+    }
+    this.account = userId;
+    this.onChange();
+  }
+
+  /** The downloads belong to the signed-in account. */
+  private open(): boolean {
+    return this.account !== null && this.index.user?.id === this.account;
   }
 
   /** Switches to the downloads of another server (or none). */
@@ -168,14 +193,15 @@ export class OfflineStore {
   }
 
   state(): OfflineState {
-    const tracks = Object.values(this.index.tracks);
+    const open = this.open();
+    const tracks = open ? Object.values(this.index.tracks) : [];
     return {
-      user: this.index.user,
-      collections: [...this.index.collections].sort((a, b) => b.savedAt - a.savedAt),
+      user: open ? this.index.user : null,
+      collections: open ? [...this.index.collections].sort((a, b) => b.savedAt - a.savedAt) : [],
       tracks,
       bytes: tracks.reduce((sum, t) => sum + t.size, 0),
       freeBytes: this.freeBytes,
-      folder: this.dir,
+      folder: open ? this.dir : null,
       progress: { ...this.progress },
       downloading: { ...this.downloading },
       problem: this.problem,
@@ -183,11 +209,12 @@ export class OfflineStore {
   }
 
   hasTrack(id: string): boolean {
-    return Boolean(this.index.tracks[id.toLowerCase()]);
+    return this.open() && Boolean(this.index.tracks[id.toLowerCase()]);
   }
 
-  /** Saves (or re-syncs) a collection in the background; one save at a time. */
+  /** Saves (or re-syncs) a collection in the background; one save at a time. Only for the signed-in account. */
   save(request: SaveRequest, fetch: Fetcher): void {
+    if (this.account === null || request.user.id !== this.account) return;
     const key = collectionKey(request.kind, request.id);
     this.progress[key] = { done: 0, total: 0, failed: 0 };
     this.onChange();
@@ -201,6 +228,7 @@ export class OfflineStore {
   }
 
   async remove(key: string): Promise<void> {
+    if (!this.open()) return;
     await this.forget(tracksOnlyIn(this.index.collections, key));
     this.index.collections = this.index.collections.filter((c) => c.key !== key);
     await this.persist();
@@ -210,6 +238,7 @@ export class OfflineStore {
 
   /** Removes every download of this server. */
   async clear(): Promise<void> {
+    if (!this.open()) return;
     this.abort.abort();
     this.abort = new AbortController();
     this.progress = {};
@@ -225,7 +254,7 @@ export class OfflineStore {
 
   /** A downloaded track as the API would stream it (Range requests included), or null when it isn't downloaded. */
   serveTrack(id: string, range: string | null): Response | null {
-    const record = this.index.tracks[id.toLowerCase()];
+    const record = this.open() ? this.index.tracks[id.toLowerCase()] : undefined;
     if (!record || !this.dir) return null;
     const file = join(this.dir, "tracks", record.id);
     const part = parseRange(range, record.size);
@@ -242,7 +271,7 @@ export class OfflineStore {
 
   /** Saved artwork for an exact artwork URL (`/api/v1/…?size=128`). */
   serveArt(pathAndQuery: string): Response | null {
-    const art = this.index.art[pathAndQuery];
+    const art = this.open() ? this.index.art[pathAndQuery] : undefined;
     if (!art || !this.dir) return null;
     const stream = createReadStream(join(this.dir, "art", art.file));
     return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
@@ -252,7 +281,8 @@ export class OfflineStore {
   }
 
   private async runSave(request: SaveRequest, key: string, fetch: Fetcher, signal: AbortSignal): Promise<void> {
-    if (!this.dir) return;
+    // Signed out, or someone else signed in, while it waited its turn.
+    if (!this.dir || request.user.id !== this.account) return;
     if (this.index.user && this.index.user.id !== request.user.id) {
       // Someone else signed in on this server: the previous person's downloads go.
       await rm(this.dir, { recursive: true, force: true });

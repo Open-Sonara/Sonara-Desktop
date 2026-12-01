@@ -37,7 +37,7 @@ import { forgetServer, rememberServer, SettingsStore } from "./settings";
 import { signInWithServerPage } from "./sign-in-window";
 import { trayMenuTemplate } from "./tray-menu";
 import { Updater } from "./updater";
-import { upstreamRequest } from "./upstream";
+import { readLimited, upstreamRequest } from "./upstream";
 import { DiscordPresence, discordAppId } from "./discord";
 import { initialBounds, MIN_SIZE } from "./window-state";
 
@@ -105,7 +105,7 @@ export class DesktopApp {
     this.installIpc();
     this.applyInstallerPreset();
     if (app.isPackaged) app.setAsDefaultProtocolClient("sonara");
-    this.offline.useServer(this.serverOrigin);
+    this.useOfflineFor(this.serverOrigin);
 
     this.updater = new Updater(
       this.log,
@@ -174,8 +174,50 @@ export class DesktopApp {
     if (wc && !wc.isDestroyed()) wc.send(Channels.changed, this.appState());
   }
 
-  private selectServer(origin: string | null): void {
+  /**
+   * The server's downloads, open to the account signed in there as far as it's known (also without a connection), then
+   * checked with the server.
+   */
+  private useOfflineFor(origin: string | null): void {
     this.offline.useServer(origin);
+    this.offline.setAccount(origin ? this.accounts.user(origin) : null);
+    if (origin) void this.confirmAccount(origin);
+  }
+
+  private readonly confirming = new Map<string, Promise<string | null>>();
+
+  /**
+   * Asks the server whose session the stored token is, and remembers it: downloads open only for the account that made
+   * them. Without a connection, what was confirmed before stands.
+   */
+  private confirmAccount(origin: string): Promise<string | null> {
+    const running = this.confirming.get(origin);
+    if (running) return running;
+    const check = (async () => {
+      const token = this.accounts.token(origin);
+      if (token) {
+        try {
+          const response = await upstreamRequest(`${origin}/api/v1/auth/me`, { method: "GET", headers: { authorization: `Bearer ${token}`, accept: "application/json" } });
+          const body = await readLimited(response.body, 1_000_000);
+          if (response.status === 200) {
+            const id = (JSON.parse(body) as { user?: { id?: unknown } }).user?.id;
+            if (typeof id === "string" && id) this.accounts.setUser(origin, id, token);
+          } else if (response.status === 401) {
+            this.accounts.setUser(origin, null, token);
+          }
+        } catch {
+          // The server can't be reached (or answered nonsense): what was confirmed before stands.
+        }
+      }
+      if (origin === this.serverOrigin) this.offline.setAccount(this.accounts.user(origin));
+      return this.accounts.user(origin);
+    })().finally(() => this.confirming.delete(origin));
+    this.confirming.set(origin, check);
+    return check;
+  }
+
+  private selectServer(origin: string | null): void {
+    this.useOfflineFor(origin);
     this.setPlayback(null);
     this.emitChanged();
   }
@@ -195,9 +237,14 @@ export class DesktopApp {
   }
 
   private onSessionToken(origin: string, token: string | null): void {
-    const before = Boolean(this.accounts.token(origin));
+    const previous = this.accounts.token(origin);
     this.accounts.setToken(origin, token);
-    if (before !== Boolean(token) && origin === this.serverOrigin) this.emitChanged();
+    if (token !== previous && origin === this.serverOrigin) {
+      // Signed out, or a new session (perhaps someone else's): downloads close until the server says whose it is.
+      this.offline.setAccount(this.accounts.user(origin));
+      if (token) void this.confirmAccount(origin);
+    }
+    if (Boolean(previous) !== Boolean(token) && origin === this.serverOrigin) this.emitChanged();
   }
 
   private async handleApi(request: Request, url: URL): Promise<Response> {
@@ -571,12 +618,15 @@ export class DesktopApp {
     }, 200);
   }
 
-  private saveOffline(raw: unknown): void {
+  private async saveOffline(raw: unknown): Promise<void> {
     const origin = this.serverOrigin;
     if (!origin || !raw || typeof raw !== "object") return;
     const request = raw as SaveRequest;
     if (!Array.isArray(request.tracks) || !request.user || typeof request.user.id !== "string") return;
     if (!["album", "playlist", "liked"].includes(request.kind)) return;
+    // Downloads are made for the account the server says is signed in, never for one the page names.
+    const account = this.accounts.user(origin) ?? (await this.confirmAccount(origin));
+    if (!account || account !== request.user.id || origin !== this.serverOrigin) return;
     this.offline.save(request, (path, signal) => {
       const token = this.accounts.token(origin);
       return upstreamRequest(`${origin}${path}`, {
@@ -697,7 +747,7 @@ export class DesktopApp {
     });
 
     handle(Channels.offlineState, () => this.offline.state());
-    on(Channels.offlineSave, (request) => this.saveOffline(request));
+    on(Channels.offlineSave, (request) => void this.saveOffline(request));
     handle(Channels.offlineRemove, (key) => (typeof key === "string" ? this.offline.remove(key) : undefined));
     handle(Channels.offlineClear, () => this.offline.clear());
     on(Channels.offlineOpenFolder, () => {

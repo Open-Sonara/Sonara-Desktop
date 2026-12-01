@@ -69,3 +69,19 @@ export function headerList(value: string | string[] | undefined): string[] {
 export function headerValue(headers: Record<string, string | string[]>, name: string): string | undefined {
   return headerList(headers[name])[0];
 }
+
+/** A response body as text, up to `limit` bytes (more is an error: an answer this small was expected). */
+export async function readLimited(body: Readable, limit: number): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of body) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    size += buffer.length;
+    if (size > limit) {
+      body.destroy();
+      throw new Error("The server's answer was too large.");
+    }
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
