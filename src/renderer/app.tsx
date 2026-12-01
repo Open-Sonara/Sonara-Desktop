@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { Tooltip } from "radix-ui";
 import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
@@ -11,6 +11,23 @@ import { PlayerShell } from "@/features/shell/player-shell";
 import { isApiError } from "@/lib/api/errors";
 import { AuthProvider, useAuth } from "@/lib/auth/auth-provider";
 import { navigate, splitPath, useLocation } from "@/router";
+
+// Switching back to the app from another window counts as coming back (the page never becomes hidden then, which is
+// all the query library watches by itself): lists that refresh on focus (a playlist, lyrics) pick up changes made
+// elsewhere, on the website say.
+focusManager.setEventListener((setFocused) => {
+  const onFocus = () => setFocused(true);
+  const onBlur = () => setFocused(false);
+  const onVisibility = () => setFocused(document.visibilityState === "visible");
+  window.addEventListener("focus", onFocus);
+  window.addEventListener("blur", onBlur);
+  document.addEventListener("visibilitychange", onVisibility);
+  return () => {
+    window.removeEventListener("focus", onFocus);
+    window.removeEventListener("blur", onBlur);
+    document.removeEventListener("visibilitychange", onVisibility);
+  };
+});
 
 function createQueryClient(): QueryClient {
   return new QueryClient({

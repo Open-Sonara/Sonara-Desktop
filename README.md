@@ -58,7 +58,7 @@ Servers with a certificate Windows doesn't trust (self-signed) can't be used ove
 | Your Library | Create playlists, folders and dividers, drag entries into order, right-click for more; double-click to play. Drag songs onto a playlist or Liked Songs to add them, drag a playlist's songs into a new order, and edit its name, description and picture. |
 | Play | The queue (play next, add to queue, radio; drag songs into a new order), shuffle and repeat, autoplay, crossfade, normalization and the streaming quality from your account. A song's menu also adds it to a playlist or Liked Songs. |
 | Sound | A ten-band equalizer with presets, the playback speed, a sleep timer, and which speakers this computer plays on. |
-| Lyrics | Timed lyrics that follow the music, word by word where the lyrics have word timings; select a line to jump there. Also in Now Playing, which fills the window (or the screen with F11). |
+| Lyrics | Timed lyrics that follow the music, word by word where the lyrics have word timings; select a line to jump there. Also in Now Playing, which fills the window (or the screen with F11). Change a song’s lyrics: pick from the song file’s and LRCLIB’s, or write them. |
 | Videos | A song's music video, when the server has one: Sonara's own files in the app, YouTube, Vimeo and Dailymotion in their players. |
 | Sonara Connect | Play on your other devices, control them, and let them play here (the app shows up as this computer). |
 | Downloads | Download albums, playlists and Liked Songs. They play from this computer, also without a connection to your server; the player opens offline with your downloads when the server can't be reached. |

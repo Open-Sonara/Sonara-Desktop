@@ -29,7 +29,7 @@ export function PlaylistPage({ id }: { id: string }) {
   // The playlist keeps itself current while it’s open: often while songs are on their way into it, otherwise every
   // 10 seconds and when the window comes back to the front.
   const [refresh, setRefresh] = useState(IDLE_REFRESH_MS);
-  const playlist = useQuery({ queryKey: queryKeys.playlist(id), queryFn: () => playlistsApi.get(id), refetchInterval: refresh, refetchOnWindowFocus: true });
+  const playlist = useQuery({ queryKey: queryKeys.playlist(id), queryFn: () => playlistsApi.get(id), refetchInterval: refresh, refetchOnWindowFocus: "always" });
   const progress = usePlaylistProgress(id, playlist.data?.kind);
   const busyRefresh = progress.busy ? BUSY_REFRESH_MS : IDLE_REFRESH_MS;
   if (busyRefresh !== refresh) setRefresh(busyRefresh);
@@ -39,7 +39,7 @@ export function PlaylistPage({ id }: { id: string }) {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => (last as { next_cursor?: string | null }).next_cursor ?? null,
     refetchInterval: refresh,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: "always",
   });
   const { playing, current, toggle } = useCollectionPlaying("playlist", id);
   const [editing, setEditing] = useState(false);

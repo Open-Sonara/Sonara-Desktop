@@ -38,6 +38,8 @@ import type {
   DeviceCreateRequest,
   DeviceUpdateRequest,
   Lyrics,
+  LyricsCandidates,
+  LyricsChoice,
   LyricsContribution,
   StreamInfo,
   HiddenEntityType,
@@ -216,6 +218,11 @@ import type {
   PlaylistFolder,
   PlaylistsResponse,
   Preferences,
+  EqChain,
+  EqPreset,
+  TrackEq,
+  TrackEqMode,
+  TrackEqPage,
   PutQueueRequest,
   RegisterRequest,
   ReorderRequest,
@@ -359,6 +366,19 @@ export const meApi = {
   activity: () => api.get<ActivitySummary>("/me/activity"),
 };
 
+/** Phase 32: saved equalizer presets and songs' own EQs (the default EQ is in preferences.playback.eq). */
+export const eqApi = {
+  presets: () => api.get<ItemList<EqPreset>>("/me/eq-presets"),
+  createPreset: (body: EqChain & { name: string }) => api.post<EqPreset>("/me/eq-presets", body),
+  updatePreset: (id: string, body: Partial<EqChain> & { name?: string }) => api.patch<EqPreset>(`/me/eq-presets/${enc(id)}`, body),
+  removePreset: (id: string) => api.delete<void>(`/me/eq-presets/${enc(id)}`),
+  trackEqs: (params: { limit?: number; cursor?: string | null } = {}) =>
+    api.get<TrackEqPage>("/me/track-eq", { query: { limit: params.limit, cursor: params.cursor } }),
+  lookupTrackEqs: (ids: string[], signal?: AbortSignal) => api.get<ItemList<TrackEq>>("/me/track-eq/lookup", { query: { ids }, signal }),
+  putTrackEq: (trackId: string, body: EqChain & { mode: TrackEqMode }) => api.put<TrackEq>(`/me/track-eq/${enc(trackId)}`, body),
+  removeTrackEq: (trackId: string) => api.delete<void>(`/me/track-eq/${enc(trackId)}`),
+};
+
 export interface UsersQuery {
   q?: string;
   limit?: number;
@@ -488,6 +508,11 @@ export const tracksApi = {
     api.put<Lyrics>(`/tracks/${enc(id)}/lyrics`, body),
   resetLyrics: (id: string) => api.delete<Lyrics>(`/tracks/${enc(id)}/lyrics`),
   lyricsOffset: (id: string, offsetMs: number) => api.put<Lyrics>(`/tracks/${enc(id)}/lyrics/offset`, { offset_ms: offsetMs }),
+  /** Phase 32a: the lyrics the track could use (stored, the file's, LRCLIB's); nothing is saved. */
+  lyricsCandidates: (id: string, refresh = false, signal?: AbortSignal) =>
+    api.get<LyricsCandidates>(`/tracks/${enc(id)}/lyrics/candidates`, { query: { refresh: refresh || undefined }, signal }),
+  /** Phase 32a: make a candidate (possibly retimed) the track's lyrics, with a timing offset. */
+  chooseLyrics: (id: string, body: LyricsChoice) => api.post<Lyrics>(`/tracks/${enc(id)}/lyrics/choose`, body),
   /** Phase 28c: publish the lyrics to LRCLIB (public, permanent; sent in the background). */
   shareLyrics: (id: string) => api.post<LyricsContribution>(`/tracks/${enc(id)}/lyrics/share`),
   reportLyrics: (id: string, reason: string | null) => api.post<LyricsContribution>(`/tracks/${enc(id)}/lyrics/report`, { reason }),

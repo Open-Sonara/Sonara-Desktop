@@ -9,6 +9,9 @@ export const queryKeys = {
   systemStatus: ["system", "status"] as const,
   integrations: ["integrations"] as const,
   sessions: ["auth", "sessions"] as const,
+  // Phase 32: the equalizer
+  eqPresets: ["eq", "presets"] as const,
+  trackEqList: ["eq", "tracks"] as const,
   invite: (token: string) => ["auth", "invite", token] as const,
   users: (q: string) => ["users", "list", q] as const,
   usersAll: ["users"] as const,
@@ -99,6 +102,7 @@ export const queryKeys = {
   streamInfoAll: ["stream-info"] as const,
   lyrics: (id: string) => ["lyrics", id] as const,
   lyricsContributions: (id: string) => ["lyrics", id, "contributions"] as const,
+  lyricsCandidates: (id: string) => ["lyrics", id, "candidates"] as const,
   devices: ["devices"] as const,
   // Phase 9
   playlistMembers: (id: string) => ["playlists", "members", id] as const,

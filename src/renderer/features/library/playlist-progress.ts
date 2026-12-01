@@ -24,7 +24,7 @@ export function usePlaylistProgress(id: string, kind: string | undefined): { dow
     queryFn: () => downloadsApi.list(ACTIVE_DOWNLOADS),
     enabled: hasPermission(user, "acquisition.request"),
     refetchInterval: (q) => (q.state.data?.items.some((d) => d.target_playlist_id === id) ? BUSY_REFRESH_MS : IDLE_REFRESH_MS),
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: "always",
     retry: false,
   });
   const subscriptions = useQuery({ queryKey: ["subscriptions", "list"], queryFn: subscriptionsApi.list, enabled: kind === "source_managed", staleTime: 5 * 60_000, retry: false });
@@ -34,7 +34,7 @@ export function usePlaylistProgress(id: string, kind: string | undefined): { dow
     queryFn: () => subscriptionsApi.entries(subscription!.id),
     enabled: subscription !== null,
     refetchInterval: (q) => (q.state.data?.items.some((e) => e.status === "acquiring" || e.status === "pending") ? BUSY_REFRESH_MS : IDLE_REFRESH_MS),
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: "always",
     retry: false,
   });
 

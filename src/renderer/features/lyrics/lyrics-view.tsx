@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { sendRemoteCommand, useDisplayedTrack, useRemotePosition, useRemoteState } from "@/components/connect/use-remote";
 import { useLyricsClock, LyricLineText } from "@/components/player/lyric-line-text";
 import { useLyricsPrefs } from "@/components/player/use-lyrics-prefs";
-import { Spinner } from "@/components/ui";
+import { Button, Spinner } from "@/components/ui";
+import { useCanChangeLyrics, useLyricsDialog } from "./lyrics-dialog";
 import { tracksApi } from "@/lib/api/endpoints";
 import { activeLineIndex, lyricsView, seekTimeForLine, LYRICS_SOURCE_LABELS } from "@/lib/player/lyrics";
 import { cn } from "@/lib/utils";
@@ -20,8 +21,11 @@ export function lyricsQuery(trackId: string) {
       if (lyrics.status === "unknown" && lyrics.lookup === "available") return tracksApi.fetchLyrics(trackId);
       return lyrics;
     },
-    staleTime: 10 * 60_000,
+    // Lyrics can change elsewhere (on the website, another app): they’re checked again when the window comes back
+    // to the front, and every minute while they’re shown (see LyricsView).
+    staleTime: 30_000,
     gcTime: 30 * 60_000,
+    refetchOnWindowFocus: "always" as const,
   };
 }
 
@@ -52,7 +56,7 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
   const { track, remote } = useDisplayedTrack();
   const trackId = track?.id ?? null;
   const { prefs } = useLyricsPrefs();
-  const lyrics = useQuery({ ...lyricsQuery(trackId ?? ""), enabled: Boolean(trackId) });
+  const lyrics = useQuery({ ...lyricsQuery(trackId ?? ""), enabled: Boolean(trackId), refetchInterval: 60_000 });
   const view = lyricsView(lyrics.data, false);
   const { seconds, playing } = usePosition(Boolean(remote));
   const offset = lyrics.data?.offset_ms ?? 0;
@@ -75,6 +79,8 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [active, manualUntil, prefs.auto_scroll]);
 
+  const canChange = useCanChangeLyrics();
+  const openLyrics = useLyricsDialog((s) => s.open);
   const seek = (seconds: number) => (remote ? sendRemoteCommand("seek", Math.round(seconds * 1000)) : usePlayerStore.getState().seek(seconds));
 
   if (!track) return <p className="px-4 py-10 text-center text-sm text-muted">Play a song to see its lyrics.</p>;
@@ -93,7 +99,16 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
       error: "Lyrics couldn’t be looked up right now.",
       disabled: "Looking up lyrics is turned off on this server.",
     }[view];
-    return <p className="px-4 py-16 text-center text-sm text-muted">{message}</p>;
+    return (
+      <div className="grid justify-items-center gap-4 px-4 py-16 text-center text-sm text-muted">
+        <p>{message}</p>
+        {canChange && !remote && (
+          <Button size="sm" onClick={() => openLyrics({ id: track.id, title: track.title })}>
+            {view === "instrumental" ? "Add lyrics" : "Find lyrics"}
+          </Button>
+        )}
+      </div>
+    );
   }
 
   const big = size === "full";
@@ -131,7 +146,14 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "full" }) {
           })}
         </ol>
       )}
-      {source && <p className={cn("mt-10 text-xs text-muted", centered && "text-center")}>Lyrics: {source}</p>}
+      <div className={cn("mt-10 flex items-center gap-3 text-xs text-muted", centered && "justify-center")}>
+        {source && <p>Lyrics: {source}</p>}
+        {canChange && !remote && (
+          <button type="button" onClick={() => openLyrics({ id: track.id, title: track.title })} className="rounded-sm font-semibold underline-offset-4 hover:text-fg hover:underline">
+            Change lyrics
+          </button>
+        )}
+      </div>
     </div>
   );
 }

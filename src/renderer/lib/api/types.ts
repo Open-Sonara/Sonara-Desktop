@@ -5,6 +5,7 @@
  */
 
 import type { FlowSettings } from "@/lib/flow/types";
+import type { Availability, RootStorage, StorageCacheSettings, StorageSettings } from "@/lib/storage/types";
 
 export type ISODateTime = string;
 export type UUID = string;
@@ -52,6 +53,8 @@ export const PERMISSIONS = [
   // Phase 29 (Sonara Flow): personal workflows; system workflows, everyone's runs and the flow settings.
   "flow.use",
   "flow.manage",
+  // Phase 31 (Sonara Storage): storage locations, providers, routing, the cache, migrations and replication.
+  "storage.manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -108,6 +111,51 @@ export interface Preferences {
   /** Phase 13: IANA zone for Rewind days (null = UTC). Kept when a PUT leaves it out. */
   timezone?: string | null;
   preferences: Record<string, unknown>;
+}
+
+// Phase 32: the equalizer (see lib/player/eq.ts for the model and its limits).
+export type EqBandType = "peaking" | "lowshelf" | "highshelf" | "lowpass" | "highpass" | "notch";
+
+/** One filter: frequency in Hz (20–20000), gain in dB (±24, for peaks and shelves), Q (0.1–20; shelves keep it but browsers use a fixed slope). */
+export interface EqBand {
+  type: EqBandType;
+  freq: number;
+  gain: number;
+  q: number;
+  enabled: boolean;
+}
+
+/** Bands in the order they're applied (up to 16) and a preamp in dB (−24 to +12). */
+export interface EqChain {
+  bands: EqBand[];
+  preamp_db: number;
+}
+
+export interface EqPreset extends EqChain {
+  id: UUID;
+  name: string;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+}
+
+/** `replace`: the song's EQ instead of the default; `layer`: the default EQ, then the song's. */
+export type TrackEqMode = "replace" | "layer";
+
+export interface TrackEq extends EqChain {
+  track_id: UUID;
+  mode: TrackEqMode;
+  updated_at: ISODateTime;
+}
+
+export interface TrackEqItem {
+  track: ApiTrack;
+  eq: TrackEq;
+}
+
+export interface TrackEqPage {
+  items: TrackEqItem[];
+  next_cursor: string | null;
+  total: number;
 }
 
 export interface SessionInfo {
@@ -440,6 +488,8 @@ export interface LibraryRoot {
   last_scan_started_at: ISODateTime | null;
   last_scan_completed_at: ISODateTime | null;
   health: RootHealth;
+  /** Phase 31: where the folder's files are stored (absent on servers before Sonara Storage). */
+  storage?: RootStorage | null;
 }
 
 export interface CreateLibraryRootRequest {
@@ -567,6 +617,8 @@ export interface ApiTrack {
   has_video?: boolean;
   /** Phase 20: a part of a compilation that plays this span of another track's file. */
   segment?: TrackSegment | null;
+  /** Phase 31: whether the file can be read now. Absent on servers that store everything locally. */
+  availability?: Availability;
 }
 
 export interface TrackLoudness {
@@ -1087,6 +1139,10 @@ export interface SettingsGroups extends AllSettings {
   /** Phase 29: Sonara Flow limits and the emergency stop. */
   flow: FlowSettings;
   subscriptions: SubscriptionDefaults;
+  /** Phase 31: Sonara Storage (storage.manage). */
+  storage: StorageSettings;
+  /** Phase 31: the local cache of remote media (storage.manage). */
+  storage_cache: StorageCacheSettings;
 }
 
 /** Settings group `subscriptions` (system.manage): the schedule new subscriptions start with. */
@@ -2041,7 +2097,14 @@ export interface StreamInfo {
   lossless: boolean;
   sample_rate_hz: number | null;
   reason: string;
+  /** Phase 31: how the stream is delivered (absent on older servers). "direct" answers with a redirect to a short-lived storage URL. */
+  delivery?: StreamDelivery;
+  availability?: Availability;
+  /** Where the copy that streams is stored; only for `storage.manage`. */
+  location?: { id: UUID; name: string; tier: string } | null;
 }
+
+export type StreamDelivery = "local" | "cached" | "proxied" | "direct";
 
 export interface LyricsWord {
   time_ms: number;
@@ -2085,6 +2148,55 @@ export interface Lyrics {
   share_reason: string | null;
   /** The lyrics came from LRCLIB and can be reported there as wrong. */
   can_report: boolean;
+}
+
+/** Phase 32a: lyrics a track could use (`GET /tracks/{id}/lyrics/candidates`); listing saves nothing. */
+export interface LyricsCandidate {
+  /** `current` | `embedded` | `sidecar` | `lrclib:<id>`. */
+  id: string;
+  /** Where the lyrics come from; for `current`, the stored source. */
+  source: "lrclib" | "embedded" | "sidecar" | "user" | "lrclib_original";
+  current: boolean;
+  provider_id: string | null;
+  /** As LRCLIB has them (null for the file's own lyrics). */
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  duration_ms: number | null;
+  /** Within 3 s of the track's length (null when either is unknown). */
+  duration_match: boolean | null;
+  /** LRCLIB's exact match for the track's title, artist, album and length. */
+  signature: boolean;
+  kind: "word_synced" | "synced" | "plain" | "instrumental";
+  synced: boolean;
+  word_synced: boolean;
+  instrumental: boolean;
+  lines: LyricsLine[];
+  plain: string | null;
+  lrc: string | null;
+  /** The stored timing correction (current only). */
+  offset_ms: number;
+  /** Current only: a hand edit or an earlier choice. */
+  locked: boolean;
+}
+
+export interface LyricsCandidates {
+  track_id: UUID;
+  /** The track's length. */
+  duration_ms: number | null;
+  items: LyricsCandidate[];
+  lrclib: "ok" | "disabled" | "not_searched" | "unavailable" | "error";
+  lrclib_error: string | null;
+}
+
+/** `POST /tracks/{id}/lyrics/choose`: without text the candidate is kept as it is. */
+export interface LyricsChoice {
+  candidate: string;
+  lrc?: string | null;
+  plain?: string | null;
+  instrumental?: boolean;
+  offset_ms: number;
+  language?: string | null;
 }
 
 export interface LyricsContribution {
@@ -2229,7 +2341,7 @@ export interface NotificationsPage {
 }
 
 /** GET /me/activity: what runs in the background, for the activity button in the top bar. */
-export type ActivityKey = "downloads" | "scans" | "imports" | "subscriptions" | "inbox" | "compilations" | "automations" | "backups";
+export type ActivityKey = "downloads" | "scans" | "imports" | "subscriptions" | "inbox" | "compilations" | "automations" | "backups" | "storage";
 
 export interface ActivitySection {
   key: ActivityKey;
@@ -2499,6 +2611,8 @@ export interface BackupSettings {
   keep: number;
   include_secret_key: boolean;
   include_artwork: boolean;
+  /** When a storage routing rule sends backups to a storage location, also keep the file in the backup folder. */
+  keep_local_copy: boolean;
 }
 
 export interface MaintenanceSettings {

@@ -65,7 +65,7 @@ const user = {
   email: null,
   is_active: true,
   roles: ["user"],
-  permissions: ["library.view", "library.stream", "playlists.create", "acquisition.request"],
+  permissions: ["library.view", "library.stream", "playlists.create", "acquisition.request", "metadata.edit"],
   history_enabled: true,
   email_verified: false,
   two_factor_enabled: false,
@@ -130,6 +130,29 @@ const playlist = (id: string, name: string) => ({
   updated_at: "2026-11-30T00:00:00Z",
 });
 
+/** LRCLIB's record for a song in the test library (plain lyrics), as a lyrics candidate. */
+const LRCLIB_CANDIDATE = {
+  id: "lrclib:1",
+  source: "lrclib",
+  current: false,
+  provider_id: "1" as string | null,
+  title: "Night Drive" as string | null,
+  artist: "Aurora Lane" as string | null,
+  album: "City Lights" as string | null,
+  duration_ms: 20_000,
+  duration_match: true,
+  signature: true,
+  kind: "plain",
+  synced: false,
+  word_synced: false,
+  instrumental: false,
+  lines: [] as { time_ms: number; text: string; words: never[] }[],
+  plain: "Different words here\nAnd more of them" as string | null,
+  lrc: null,
+  offset_ms: 0,
+  locked: false,
+};
+
 const LYRICS = {
   track_id: TRACK_IDS[0],
   status: "found",
@@ -178,6 +201,8 @@ export interface FakeSonara {
   openStreams(): number;
   /** Songs saved to Liked Songs (PUT /me/favorites/track/…), by id. */
   likedTracks(): string[];
+  /** Changes a song’s lyrics on the server, as the website would. */
+  setLyrics(trackId: string, lines: string[]): void;
   close(): Promise<void>;
 }
 
@@ -205,6 +230,9 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
   const audio = options.audioSeconds ? wav(options.audioSeconds, 44_100) : AUDIO;
   let openStreams = 0;
   const liked = new Set<string>();
+  type StoredLyrics = Omit<typeof LYRICS, "status" | "source" | "plain" | "lrc" | "lines"> & { status: string; source: string | null; plain: string | null; lrc: string | null; lines: { time_ms: number; text: string; words: never[] }[] };
+  const lyricsStore = new Map<string, StoredLyrics>();
+  const lyricsOf = (trackId: string): StoredLyrics => lyricsStore.get(trackId) ?? { ...LYRICS, track_id: trackId };
   const seen: FakeSonara["seen"] = [];
   let counter = 0;
   const newId = () => `77777777-7777-4777-8777-${String(++counter).padStart(12, "0")}`;
@@ -441,7 +469,59 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
       res.writeHead(200, { "content-type": "audio/wav", "accept-ranges": "bytes", "content-length": String(audio.length) });
       return sendAudio(res, audio);
     }
-    if (/^\/api\/v1\/tracks\/[0-9a-f-]+\/lyrics$/.test(path)) return json(res, 200, { ...LYRICS, track_id: path.split("/")[4] });
+    const lyricsPath = /^\/api\/v1\/tracks\/([0-9a-f-]+)\/lyrics(\/candidates|\/choose)?$/.exec(path);
+    if (lyricsPath) {
+      const trackId = lyricsPath[1]!;
+      if (lyricsPath[2] === "/candidates") {
+        const stored = lyricsOf(trackId);
+        const current = {
+          ...LRCLIB_CANDIDATE,
+          id: "current",
+          source: stored.source ?? "user",
+          current: true,
+          provider_id: null,
+          title: null,
+          artist: null,
+          album: null,
+          signature: false,
+          kind: stored.synced ? "synced" : "plain",
+          synced: stored.synced,
+          lines: stored.lines,
+          plain: stored.plain,
+          locked: stored.locked,
+        };
+        return json(res, 200, { track_id: trackId, duration_ms: 20_000, items: [current, LRCLIB_CANDIDATE], lrclib: "ok", lrclib_error: null });
+      }
+      if (lyricsPath[2] === "/choose" && req.method === "POST") {
+        lyricsStore.set(trackId, { ...LYRICS, track_id: trackId, source: "lrclib", synced: false, lines: [], plain: LRCLIB_CANDIDATE.plain, locked: true });
+        return json(res, 200, lyricsOf(trackId));
+      }
+      if (req.method === "PUT") {
+        const { lrc, plain, instrumental } = JSON.parse(body || "{}") as { lrc?: string; plain?: string; instrumental?: boolean };
+        const lines = (lrc ?? "")
+          .split("\n")
+          .map((line) => /^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/.exec(line.trim()))
+          .filter((m): m is RegExpExecArray => m !== null)
+          .map((m) => ({ time_ms: Math.round((Number(m[1]) * 60 + Number(m[2])) * 1000), text: m[3]!, words: [] as never[] }));
+        lyricsStore.set(trackId, {
+          ...LYRICS,
+          track_id: trackId,
+          status: instrumental ? "instrumental" : "found",
+          source: "user",
+          synced: Boolean(lrc),
+          lines,
+          plain: lrc ? null : (plain ?? null),
+          lrc: lrc ?? null,
+          locked: true,
+        });
+        return json(res, 200, lyricsOf(trackId));
+      }
+      if (req.method === "DELETE") {
+        lyricsStore.delete(trackId);
+        return json(res, 200, lyricsOf(trackId));
+      }
+      return json(res, 200, lyricsOf(trackId));
+    }
     if (/^\/api\/v1\/tracks\/[0-9a-f-]+\/videos$/.test(path)) return json(res, 200, { items: [], kinds: [] });
     if (path === "/api/v1/playback/queue" && req.method === "GET") return json(res, 404, { error: { code: "not_found", message: "No queue yet." } });
     if (path === "/api/v1/playback/queue") {
@@ -485,6 +565,9 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     videoPreferences: () => videoPreferences,
     openStreams: () => openStreams,
     likedTracks: () => [...liked],
+    setLyrics: (trackId, lines) => {
+      lyricsStore.set(trackId, { ...LYRICS, track_id: trackId, lines: lines.map((text, i) => ({ time_ms: i * 4000, text, words: [] })), locked: true });
+    },
     close: () =>
       new Promise((done) => {
         server.closeAllConnections();

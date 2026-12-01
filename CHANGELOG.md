@@ -7,6 +7,10 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 ### Added
 - An open playlist keeps itself up to date: songs that finish downloading into it show up without leaving the page (it checks every few seconds while something is on its way, otherwise every 10 seconds and when the window comes back to the front).
 - A playlist shows the songs it can’t play yet, greyed out in their place, with where they stand: not in your library, waiting to download, waiting for approval, downloading (with progress for downloads started into the playlist), adding to your library, couldn’t be downloaded. In a playlist you may edit, they can be removed.
+- Change a song’s lyrics in the app: **Change lyrics** under the lyrics (or **Find lyrics** when there are none, or **Change lyrics…** in a song’s menu) lists the lyrics found for it (the song file’s, a .lrc file next to it, LRCLIB’s records) with their kind, how their length compares and their first lines; **Use these** picks one. **Write lyrics** takes plain or timed lyrics ([01:23.45] at the start of lines), or marks the song instrumental. **Use the song file’s lyrics again** undoes a choice or an edit. For accounts that may edit metadata, as on the website.
+
+### Fixed
+- Lyrics and playlists changed elsewhere (on the website, say) show up when you come back to the app: switching back to its window now counts, and shown lyrics are checked every minute.
 
 ## [0.5.0] - 2026-11-30
 

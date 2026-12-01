@@ -10,6 +10,7 @@ import type { ApiTrack } from "@/lib/api/types";
 import { addToPlaylist, addToQueue, playNext, setLiked, setLikedMany, startRadio } from "@/features/player/actions";
 import { useLibraryDialog } from "@/features/library/library-actions";
 import { useAppPrefs } from "@/features/settings/app-prefs";
+import { useCanChangeLyrics, useLyricsDialog } from "@/features/lyrics/lyrics-dialog";
 import { openTrackVideo } from "@/features/video/open-video";
 import { navigate } from "@/router";
 import { useLikesStore, useTrackLiked } from "@/stores/likes-store";
@@ -94,6 +95,8 @@ export function AddToPlaylistSub({ kit, trackIds, exclude, newName }: { kit: Kit
 export function TrackMenuItems({ kit, track, extra }: { kit: Kit; track: ApiTrack; extra?: ExtraItems }) {
   const liked = useTrackLiked(track.id, track.liked ?? false);
   const musicVideos = useAppPrefs((s) => s.musicVideos);
+  const canChangeLyrics = useCanChangeLyrics();
+  const openLyrics = useLyricsDialog((s) => s.open);
   return (
     <>
       <kit.Item className={menuItem} onSelect={() => playNext([track])}>
@@ -112,6 +115,11 @@ export function TrackMenuItems({ kit, track, extra }: { kit: Kit; track: ApiTrac
       </kit.Item>
       {extra?.(kit)}
       <kit.Separator className={menuSeparator} />
+      {canChangeLyrics && (
+        <kit.Item className={menuItem} onSelect={() => openLyrics({ id: track.id, title: track.title })}>
+          Change lyrics…
+        </kit.Item>
+      )}
       {track.has_video && musicVideos && (
         <kit.Item className={menuItem} onSelect={() => void openTrackVideo(track)}>
           Watch video

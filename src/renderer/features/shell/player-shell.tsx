@@ -18,6 +18,7 @@ import { RightPanel } from "./right-panel";
 import { Sidebar } from "./sidebar";
 import { TitleBar } from "./title-bar";
 import { useUndoShortcuts } from "@/features/undo/undo";
+import { LyricsDialog } from "@/features/lyrics/lyrics-dialog";
 
 /**
  * The signed-in player: title bar, Your Library on the left, the page in the middle, the queue, lyrics or video on
@@ -49,6 +50,7 @@ export function PlayerShell() {
       <DesktopIntegration />
       <LyricsPrefetch />
       <LibraryDialogs />
+      <LyricsDialog />
       <RadioContinuation />
       <AutoplayContinuation />
       <AutoVideo />

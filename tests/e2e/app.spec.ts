@@ -648,6 +648,65 @@ test("a playlist shows songs it's waiting for, greyed out, and a finished downlo
   }
 });
 
+test("changes a song's lyrics: ones found, ones written, then the song file's again", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await window.getByRole("button", { name: "Lyrics", exact: true }).click();
+    await expect(window.getByText("Headlights on the highway")).toBeVisible();
+
+    // Found lyrics: LRCLIB's record replaces the ones in use.
+    await window.getByRole("button", { name: "Change lyrics" }).click();
+    const dialog = window.getByRole("dialog", { name: "Lyrics for “Night Drive”" });
+    await expect(dialog.getByRole("listitem", { name: /^In use now/ })).toBeVisible();
+    await dialog.getByRole("button", { name: "Use the lyrics from LRCLIB" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(window.getByText("Different words here", { exact: false })).toBeVisible();
+
+    // Written by hand, from the song's menu: timed lines follow the music.
+    await window.getByRole("main").getByRole("row", { name: /Night Drive/ }).click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Change lyrics…" }).click();
+    await dialog.getByRole("tab", { name: "Write lyrics" }).click();
+    await dialog.getByLabel("Lyrics", { exact: true }).fill("[00:00.00] Typed by hand\n[00:05.00] A second line");
+    await expect(dialog.getByText("Timed lyrics: they’ll follow the music.")).toBeVisible();
+    await dialog.getByRole("button", { name: "Save lyrics" }).click();
+    await expect(window.getByText("Typed by hand")).toBeVisible();
+
+    // Back to the song file's own lyrics.
+    await window.getByRole("button", { name: "Change lyrics" }).click();
+    await dialog.getByRole("button", { name: "Use the song file’s lyrics again" }).click();
+    await expect(window.getByText("Headlights on the highway")).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("lyrics changed on the website show up when the app's window comes back to the front", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+    await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
+    await window.getByRole("button", { name: "Lyrics", exact: true }).click();
+    await expect(window.getByText("Headlights on the highway")).toBeVisible();
+    server.setLyrics(TRACK_IDS[0]!, ["Changed on the website", "And another line"]);
+    // The person switches to the browser and back.
+    await window.evaluate(() => {
+      globalThis.dispatchEvent(new Event("blur"));
+      globalThis.dispatchEvent(new Event("focus"));
+    });
+    await expect(window.getByText("Changed on the website")).toBeVisible({ timeout: 5_000 });
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("a server error on a page names its reference, for the server log", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();
