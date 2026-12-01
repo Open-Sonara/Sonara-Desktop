@@ -690,6 +690,8 @@ test("changes a song's lyrics: ones found, ones written, then the song file's ag
 
 test("lyrics move to the middle with Your Library and the queue beside them, and the Lyrics button remembers where", async () => {
   const server = await startFakeSonara();
+  // Long lyrics, so following the song scrolls them.
+  server.setLyrics(TRACK_IDS[0]!, ["Headlights on the highway", ...Array.from({ length: 39 }, (_, i) => `Line ${i + 2} of the song`)], 400);
   const { app, window } = await launchApp();
   try {
     await signIn(window, server.origin);
@@ -718,6 +720,14 @@ test("lyrics move to the middle with Your Library and the queue beside them, and
     await lyricsButton.click();
     await expect(middle.getByRole("button", { name: "Headlights on the highway" })).toBeVisible();
     await expect(side.getByRole("tab", { name: "Queue" })).toHaveAttribute("aria-selected", "true");
+
+    // Following the song scrolls only the lyrics: the song above them stays in place.
+    await middle.getByRole("button", { name: "Line 30 of the song" }).click();
+    await expect(middle.locator("[data-selectable]")).not.toHaveJSProperty("scrollTop", 0);
+    expect(await middle.evaluate((section) => section.scrollTop)).toBe(0);
+    const heading = await middle.getByRole("heading", { level: 1 }).boundingBox();
+    const page = await middle.boundingBox();
+    expect(heading!.y).toBeGreaterThanOrEqual(page!.y);
 
     // And back to the side panel, which the Lyrics button uses again.
     await middle.getByRole("button", { name: "Show lyrics in the side panel" }).click();

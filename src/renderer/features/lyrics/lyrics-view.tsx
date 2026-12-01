@@ -75,11 +75,15 @@ export function LyricsView({ size = "panel" }: { size?: "panel" | "page" | "full
     setManualUntil(0);
   }, [trackId, view]);
 
-  // Keep the current line in view, unless the listener scrolled in the last few seconds.
+  // Keep the current line in the middle, unless the listener scrolled in the last few seconds. Only the lyrics scroll:
+  // scrollIntoView would also move what holds them (the lyrics page, Now Playing), cutting off the song above them.
   useEffect(() => {
     if (active < 0 || Date.now() < manualUntil || !prefs.auto_scroll) return;
-    const el = container.current?.querySelector<HTMLElement>(`[data-line="${active}"]`);
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const box = container.current;
+    const el = box?.querySelector<HTMLElement>(`[data-line="${active}"]`);
+    if (!box || !el) return;
+    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - (box.clientHeight - el.offsetHeight) / 2;
+    box.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
   }, [active, manualUntil, prefs.auto_scroll]);
 
   const canChange = useCanChangeLyrics();

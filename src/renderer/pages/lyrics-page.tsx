@@ -15,7 +15,8 @@ export function LyricsPage() {
   const { track, remote } = useDisplayedTrack();
   const backdrop = track?.artwork_url ? artworkUrl(track.artwork_url, 512) : null;
   return (
-    <section aria-label="Lyrics" className="relative flex h-full min-h-0 flex-col overflow-hidden">
+    // overflow-clip, not hidden: the blurred cover is bigger than the page, and a hidden overflow could still be scrolled.
+    <section aria-label="Lyrics" className="relative flex h-full min-h-0 flex-col overflow-clip">
       {backdrop && <img src={backdrop} alt="" aria-hidden className="pointer-events-none absolute inset-0 size-full scale-125 object-cover opacity-25 blur-3xl" />}
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/30 via-black/50 to-black/70" aria-hidden />
       <header className="relative flex shrink-0 items-center gap-4 px-6 pb-2 pt-5">
@@ -33,7 +34,8 @@ export function LyricsPage() {
           <PanelRight className="size-5" aria-hidden />
         </IconButton>
       </header>
-      <div className="relative min-h-0 flex-1">
+      {/* Lines fade out under the song rather than stopping at a hard edge. */}
+      <div className="relative min-h-0 flex-1 [mask-image:linear-gradient(to_bottom,transparent,black_2rem,black_calc(100%-2rem),transparent)]">
         <LyricsView size="page" />
       </div>
     </section>

@@ -206,7 +206,7 @@ export interface FakeSonara {
   /** Songs saved to Liked Songs (PUT /me/favorites/track/…), by id. */
   likedTracks(): string[];
   /** Changes a song’s lyrics on the server, as the website would. */
-  setLyrics(trackId: string, lines: string[]): void;
+  setLyrics(trackId: string, lines: string[], spacingMs?: number): void;
   /** A counted play of a song, `minutesAgo` minutes ago (the server records plays from the player's reports). */
   addPlay(trackId: string, minutesAgo: number): void;
   /** Whether the account keeps a listening history (PATCH /me). */
@@ -607,8 +607,8 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     videoPreferences: () => videoPreferences,
     openStreams: () => openStreams,
     likedTracks: () => [...liked],
-    setLyrics: (trackId, lines) => {
-      lyricsStore.set(trackId, { ...LYRICS, track_id: trackId, lines: lines.map((text, i) => ({ time_ms: i * 4000, text, words: [] })), locked: true });
+    setLyrics: (trackId, lines, spacingMs = 4000) => {
+      lyricsStore.set(trackId, { ...LYRICS, track_id: trackId, lines: lines.map((text, i) => ({ time_ms: i * spacingMs, text, words: [] })), locked: true });
     },
     addPlay: (trackId, minutesAgo) => {
       const track = TRACKS.find((t) => t.id === trackId)!;

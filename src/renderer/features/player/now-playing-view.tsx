@@ -44,7 +44,7 @@ export function NowPlayingView() {
   if (!open) return null;
   const backdrop = track?.artwork_url ? artworkUrl(track.artwork_url, 512) : null;
   return (
-    <div role="dialog" aria-modal="true" aria-label="Now Playing" className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-app">
+    <div role="dialog" aria-modal="true" aria-label="Now Playing" className="fixed inset-0 z-40 flex flex-col overflow-clip bg-app">
       {backdrop && <img src={backdrop} alt="" aria-hidden className="pointer-events-none absolute inset-0 size-full scale-110 object-cover opacity-30 blur-3xl" />}
       <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/60 to-black" aria-hidden />
       <div className="app-drag relative flex h-12 shrink-0 items-center px-3">
