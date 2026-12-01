@@ -63,7 +63,7 @@ Servers with a certificate Windows doesn't trust (self-signed) can't be used ove
 | Videos | A song's music video, when the server has one: Sonara's own files in the app, YouTube, Vimeo and Dailymotion in their players. |
 | Sonara Connect | Play on your other devices, control them, and let them play here (the app shows up as this computer). |
 | Downloads | Download albums, playlists and Liked Songs. They play from this computer, also without a connection to your server; the player opens offline with your downloads when the server can't be reached. |
-| Discord | The song, artist, album, cover and progress in your Discord status (turn it on in Settings), also for music you play on your other devices, the website included. |
+| Discord | The song, artist, cover and progress in your Discord status (turn it on in Settings), also for music you play on your other devices, the website included. |
 | Windows | Media keys and the Windows media overlay, previous/play/next under the taskbar thumbnail, a tray icon (keep playing when the window is closed), open when you sign in. |
 | Keyboard | Space plays and pauses, Ctrl+Up/Down change the volume, Ctrl+K searches, Ctrl+F searches in a playlist or Liked Songs, F11 goes full screen, Alt+Left/Right or the mouse's back/forward buttons go back and forward, Ctrl+= / Ctrl+- / Ctrl+0 zoom. The full list is in Settings. |
 

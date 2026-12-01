@@ -462,7 +462,7 @@ function DiscordSection() {
     <Section title="Discord">
       <ToggleRow
         label="Show what you’re listening to on Discord"
-        description="Your Discord status shows the song, its artist, its album and how far along it is, also for music you play on your other devices (the website too) while Sonara runs here. Needs the Discord app on this computer."
+        description="Your Discord status shows the song, its artist, its cover and how far along it is, also for music you play on your other devices (the website too) while Sonara runs here. Needs the Discord app on this computer."
         checked={state.preferences.discordPresence}
         onChange={(value) => void desktop().setPreference("discordPresence", value)}
       />

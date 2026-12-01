@@ -850,7 +850,7 @@ test("shows what's playing on Discord with its cover when that's turned on, and 
     // The album cover by the server's public link, with Sonara's icon as a badge.
     await expect
       .poll(() => activities().at(-1))
-      .toMatchObject({ type: 2, status_display_type: 2, details: "Night Drive by Aurora Lane", state: "City Lights", assets: { large_image: PUBLIC_COVER, large_text: "City Lights", small_text: "Sonara" } });
+      .toMatchObject({ type: 2, status_display_type: 2, details: "Night Drive", state: "Aurora Lane", assets: { large_image: PUBLIC_COVER, large_text: "City Lights", small_text: "Sonara" } });
     expect(activities().at(-1)?.timestamps).toBeTruthy();
 
     // Without the cover, Sonara's icon again.

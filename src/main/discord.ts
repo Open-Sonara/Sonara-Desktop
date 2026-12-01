@@ -107,8 +107,9 @@ function line(text: string | null | undefined, fallback: string): string {
 }
 
 /**
- * What Discord shows: "Listening to Sonara" on the profile with the song, the artist, the album (over the picture) and,
- * while it plays, a bar of how far along it is; the member list shows the song. Nothing while nothing plays.
+ * What Discord shows: "Listening to Sonara", the cover, the song's name, the artist under it
+ * and, while it plays, a bar of how far along it is; the member list shows the song. The album is only the cover's
+ * tooltip. Nothing while nothing plays.
  */
 export function buildActivity(state: PresenceState | null, now = Date.now()): Record<string, unknown> | null {
   if (!state || !state.playing || !state.title) return null;
@@ -116,15 +117,13 @@ export function buildActivity(state: PresenceState | null, now = Date.now()): Re
     type: 2, // Listening
     // The member list and the short status show the song (“♫ Midnight Drive”) instead of the app’s name.
     status_display_type: 2, // Details
-    // The first line is what the member list shows: “Wither by As We Burn”. The album goes under it (the artist
-    // when there’s no album).
-    details: line(state.artist ? `${state.title} by ${state.artist}` : state.title, "A song"),
-    state: line(state.album ?? state.artist, "Sonara"),
+    details: line(state.title, "A song"),
     // The album cover when there's one Discord can load, with Sonara's icon as a badge on it; otherwise the icon.
     assets: state.imageUrl
       ? { large_image: state.imageUrl, large_text: line(state.album ?? state.title, "Sonara"), small_image: SONARA_ICON, small_text: "Sonara" }
       : { large_image: SONARA_ICON, large_text: line(state.album ?? "Sonara", "Sonara") },
   };
+  if (state.artist) activity.state = line(state.artist, "Sonara");
   if (state.positionMs !== null && state.durationMs) {
     const start = now - Math.max(0, state.positionMs);
     activity.timestamps = { start, end: start + state.durationMs };
