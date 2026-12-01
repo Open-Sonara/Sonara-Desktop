@@ -332,6 +332,16 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
       if (typeof patch.history_enabled === "boolean") historyEnabled = patch.history_enabled;
       return json(res, 200, me().user);
     }
+    // An equalizer preset saved on the website (made in the advanced editor), and no songs with an EQ of their own.
+    if (path === "/api/v1/me/eq-presets") {
+      const bands = [
+        { type: "lowshelf", freq: 90, gain: 3, q: 0.71, enabled: true },
+        { type: "peaking", freq: 2500, gain: -2, q: 1.4, enabled: true },
+        { type: "highshelf", freq: 9000, gain: -4, q: 0.71, enabled: true },
+      ];
+      return json(res, 200, { items: [{ id: "88888888-8888-4888-8888-888888888888", name: "Late night", bands, preamp_db: -2, created_at: "2026-11-30T00:00:00Z", updated_at: "2026-11-30T00:00:00Z" }] });
+    }
+    if (path === "/api/v1/me/track-eq/lookup") return json(res, 200, { items: [] });
     if (path === "/api/v1/me/history" && req.method === "DELETE") {
       plays = [];
       res.writeHead(204);
@@ -422,7 +432,10 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       // A query the server fails on, the way an unexpected server error answers.
       if (q === "boom") return json(res, 500, { error: { code: "internal_error", message: "An unexpected error occurred.", details: null, request_id: "req-boom-1" } });
-      return json(res, 200, { query: q, tracks: TRACKS.filter((t) => t.title.toLowerCase().includes(q)), albums: [], artists: [] });
+      const found = TRACKS.filter((t) => t.title.toLowerCase().includes(q));
+      // The best result: a song named exactly that.
+      const exact = found.find((t) => t.title.toLowerCase() === q);
+      return json(res, 200, { query: q, tracks: found, albums: [], artists: [], top: exact ? { kind: "track", id: exact.id } : null });
     }
     const playlistPath = /^\/api\/v1\/playlists\/([0-9a-f-]+)(\/entries)?$/.exec(path);
     if (playlistPath) {

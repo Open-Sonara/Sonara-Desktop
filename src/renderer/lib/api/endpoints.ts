@@ -70,6 +70,8 @@ import type {
   CompositionStat,
   Relationship,
   TrackVersions,
+  VersionCompare,
+  VersionEvidence,
   VersionPreferences,
   VersionType,
   Destination,
@@ -277,6 +279,9 @@ import type {
   WishlistEntry,
   FollowedArtist,
   OriginalInfo,
+  MissingOriginalsPage,
+  MissingOriginalAction,
+  MissingOriginalActionResult,
   DiscoveryCandidate,
   AcquisitionRule,
   AcquisitionRuleKind,
@@ -752,8 +757,8 @@ export const workspaceApi = {
 /** Phase 18: recording versions, relationships and compositions. */
 export const versionsApi = {
   types: () => api.get<ItemList<VersionType>>("/version-types"),
-  createType: (body: { name: string; slug?: string; description?: string; category: string; same_performance: boolean }) => api.post<VersionType>("/version-types", body),
-  updateType: (slug: string, body: Partial<{ name: string; description: string; browsable: boolean; category: string; same_performance: boolean }>) =>
+  createType: (body: { name: string; slug?: string; description?: string; category: string; same_performance: boolean; keywords?: string[] }) => api.post<VersionType>("/version-types", body),
+  updateType: (slug: string, body: Partial<{ name: string; description: string; browsable: boolean; category: string; same_performance: boolean; keywords: string[] }>) =>
     api.patch<VersionType>(`/version-types/${enc(slug)}`, body),
   deleteType: (slug: string) => api.delete<void>(`/version-types/${enc(slug)}`),
   typeTracks: (slug: string, q: { limit?: number; cursor?: string | null } = {}) => api.get<Paginated<ApiTrack>>(`/version-types/${enc(slug)}/tracks`, { query: { ...q } }),
@@ -761,16 +766,20 @@ export const versionsApi = {
   detect: (id: string) => api.post<unknown>(`/tracks/${enc(id)}/versions/detect`),
   setTypes: (id: string, types: string[]) => api.put<unknown>(`/tracks/${enc(id)}/version-types`, { types }),
   setCredits: (id: string, credits: { name: string; role: string; artist_id?: string | null }[]) => api.put<unknown>(`/tracks/${enc(id)}/credits`, { credits }),
+  /** Phase 33: what was measured between two recordings, and the links between them. */
+  compare: (id: string, other: string) => api.get<VersionCompare>(`/tracks/${enc(id)}/versions/compare`, { query: { other } }),
+  setSource: (id: string, body: { source_title?: string | null; source_description?: string | null }) => api.put<TrackVersions>(`/tracks/${enc(id)}/source`, body),
+  decideGenre: (id: string, genreId: string, status: "accepted" | "dismissed") => api.post<TrackVersions>(`/tracks/${enc(id)}/genre-suggestions/${enc(genreId)}`, { status }),
   unlockCredits: (id: string) => api.delete<void>(`/tracks/${enc(id)}/credits/lock`),
   link: (id: string, body: { kind: "recording_of" | "derived_from"; composition_id?: string; related_track_id?: string; new_composition?: { title: string; original_artist?: string } }) =>
     api.post<Relationship>(`/tracks/${enc(id)}/relationships`, body),
   setRelationship: (id: string, status: "confirmed" | "rejected") => api.patch<Relationship>(`/relationships/${enc(id)}`, { status }),
   removeRelationship: (id: string) => api.delete<void>(`/relationships/${enc(id)}`),
   review: (q: { limit?: number; offset?: number } = {}) =>
-    api.get<{ relationships: Relationship[]; total: number; types: { track: ApiTrack; type: { slug: string; name?: string; confidence?: number | null; evidence?: unknown } }[] }>("/versions/review", { query: { ...q } }),
+    api.get<{ relationships: Relationship[]; total: number; types: { track: ApiTrack; type: { slug: string; name?: string; confidence?: number | null; evidence?: unknown; sources?: VersionEvidence[] } }[] }>("/versions/review", { query: { ...q } }),
   reviewBulk: (relationship_ids: string[], status: "confirmed" | "rejected") => api.post<unknown>("/versions/review", { relationship_ids, status }),
   reviewType: (track_id: string, slug: string, status: "confirmed" | "rejected") => api.post<unknown>("/versions/review/types", { track_id, slug, status }),
-  compositions: (q: { q?: string; limit?: number; cursor?: string | null } = {}) => api.get<Paginated<CompositionRef>>("/compositions", { query: { ...q } }),
+  compositions: (q: { q?: string; genre_id?: string; limit?: number; cursor?: string | null } = {}) => api.get<Paginated<CompositionRef>>("/compositions", { query: { ...q } }),
   composition: (id: string) => api.get<CompositionDetail>(`/compositions/${enc(id)}`),
   createComposition: (body: { title: string; original_artist?: string; musicbrainz_work_id?: string; genre_ids?: string[]; original_track_id?: string }) =>
     api.post<CompositionDetail>("/compositions", body),
@@ -1177,9 +1186,17 @@ export const discoveryApi = {
   unfollow: (id: string) => api.delete<void>(`/me/following/${enc(id)}`),
   original: (trackId: string) => api.get<OriginalInfo>(`/tracks/${enc(trackId)}/original`),
   searchOriginal: (trackId: string) => api.post<OriginalInfo>(`/tracks/${enc(trackId)}/original/search`),
-  originalAction: (trackId: string, action: "wishlist" | "acquire" | "dismiss" | "always", candidateId?: string) =>
+  originalAction: (trackId: string, action: "wishlist" | "acquire" | "dismiss" | "always" | "confirm" | "reject" | "ignore" | "unignore", candidateId?: string) =>
     api.post<OriginalInfo>(`/tracks/${enc(trackId)}/original/action`, { action, candidate_id: candidateId ?? null }),
   externalVersions: (trackId: string) => api.get<ItemList<DiscoveryCandidate>>(`/tracks/${enc(trackId)}/versions/external`),
+  /** Phase 33: search the services now for other versions of a track's song (for you). */
+  searchVersions: (trackId: string, body: { version_types?: string[]; limit?: number } = {}) =>
+    api.post<ItemList<DiscoveryCandidate>>(`/tracks/${enc(trackId)}/versions/search`, body),
+  /** Phase 33: versions whose original isn't in the library (§48.12). */
+  missingOriginals: (query: { status?: string; version_type?: string; q?: string; limit?: number; offset?: number } = {}) =>
+    api.get<MissingOriginalsPage>("/library/missing-originals", { query }),
+  missingOriginalsAction: (trackIds: string[], action: MissingOriginalAction) =>
+    api.post<ItemList<MissingOriginalActionResult>>("/library/missing-originals/actions", { track_ids: trackIds, action }),
   /** Phase 27: which services can feed Discover, and which signals (languages, eras…) an enabled one supplies. */
   sources: () => api.get<DiscoverySources>("/discover/external/sources"),
   recordingVideos: (recordingId: string) => api.get<RecordingVideos>(`/discover/external/recordings/${enc(recordingId)}/videos`),

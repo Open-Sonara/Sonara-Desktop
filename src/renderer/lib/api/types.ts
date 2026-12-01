@@ -427,6 +427,8 @@ export interface AudioSettings {
 
 export interface LibrarySettings {
   organization_template: string;
+  /** Phase 33: a version type's slug → the folder template its recordings use (organizing, downloads, the Inbox). */
+  version_templates?: Record<string, string>;
   excluded_patterns: string[];
   enrichment: {
     enabled: boolean;
@@ -619,6 +621,8 @@ export interface ApiTrack {
   segment?: TrackSegment | null;
   /** Phase 31: whether the file can be read now. Absent on servers that store everything locally. */
   availability?: Availability;
+  /** Phase 33: the title where the file came from (a video title), when it differs from the title. */
+  source_title?: string | null;
 }
 
 export interface TrackLoudness {
@@ -669,6 +673,16 @@ export interface AlbumDetail extends Album {
   total_discs: number | null;
   artwork_colors: ArtworkColors | null;
   tracks: ApiTrack[];
+  /** Phase 33: recordings on this album that are other albums' tracks (a duplicate merge kept them here). */
+  appearances?: AlbumAppearance[];
+}
+
+export interface AlbumAppearance {
+  track: ApiTrack;
+  disc_number: number | null;
+  track_number: number | null;
+  /** merge: a duplicate merge folded this album's copy into the track. */
+  source: "merge" | (string & {});
 }
 
 export interface Artist {
@@ -691,6 +705,8 @@ export interface SearchResults {
   tracks: ApiTrack[];
   albums: Album[];
   artists: Artist[];
+  /** The best result of any kind (also in its own list): what's named exactly that, or what you play most. */
+  top?: { kind: "track" | "album" | "artist"; id: UUID } | null;
 }
 
 export type AlbumSort = "title" | "added" | "year" | "artist";
@@ -1697,7 +1713,18 @@ export interface ReviewPage<T> {
 /** Phase 11: tier 1 `exact`, 2 `identical`, 3 `same_recording` / `possible`, 4 `related` (other versions, never merged). */
 export type DuplicateKind = "exact" | "identical" | "same_recording" | "possible" | "related";
 export type DuplicateTier = 1 | 2 | 3 | 4;
-export type DuplicateReason = "checksum" | "isrc" | "musicbrainz" | "fingerprint" | "metadata" | "other_version" | "same_song";
+export type DuplicateReason = "checksum" | "isrc" | "musicbrainz" | "fingerprint" | "metadata" | "other_version" | "same_song" | "mastering";
+/** Phase 33 (§48.8): the finer kind of duplicate or related recording a group is. */
+export type DuplicateClass =
+  | "identical_files"
+  | "re_encode"
+  | "quality_variant"
+  | "mastering"
+  | "modified_performance"
+  | "independent_performance"
+  | "other_version"
+  | "different_recording"
+  | "similar_metadata";
 
 export interface DuplicateMember {
   track: ApiTrack;
@@ -1710,11 +1737,15 @@ export interface DuplicateGroup {
   id: UUID;
   kind: DuplicateKind | (string & {});
   tier: DuplicateTier;
+  /** null for groups found before classes existed. */
+  duplicate_class?: DuplicateClass | (string & {}) | null;
   status: "open" | "resolved";
   resolution: "merged" | "kept_both" | null;
   confidence: number;
   suggested_keep_track_id: UUID;
   members: DuplicateMember[];
+  /** Why these recordings shouldn't be merged without a look; automatic merges skip such groups. */
+  warnings?: string[];
   created_at: ISODateTime;
   resolved_at: ISODateTime | null;
 }
@@ -1739,11 +1770,15 @@ export interface ResolveDuplicateResult {
   files_left_in_place: number;
   /** Why no file could be moved (the backup folder can't be used), if so. */
   backup_problem?: string | null;
+  /** What stood against merging (merged anyway). */
+  warnings?: string[];
+  /** Confirmed or hand-made links the merge couldn't carry over (a link to itself or a derivation loop). */
+  dropped_links?: number;
 }
 
 export interface BulkResolveResult {
   resolved: number;
-  /** Already resolved, gone, or related versions (they can't be merged). */
+  /** Already resolved, gone, related versions (they can't be merged), or groups with a warning (merged one by one). */
   skipped: number;
   merged: number;
   files_moved_to_trash: number;
@@ -2133,8 +2168,11 @@ export type LyricsLookup = "available" | "later" | "not_needed" | "disabled";
 export interface Lyrics {
   track_id: UUID;
   status: LyricsStatus;
-  /** `lrclib_original`: a speed edit's original lyrics from LRCLIB, retimed to the edit. */
-  source: "user" | "embedded" | "sidecar" | "lrclib" | "lrclib_original" | null;
+  /** `lrclib_original`: a speed edit's original lyrics from LRCLIB, retimed to the edit; `retimed`: the original's own
+   * stored lyrics (it's in the library), retimed; `lrcred`: from lrc.red (Phase 33). */
+  source: "user" | "embedded" | "sidecar" | "lrclib" | "lrclib_original" | "retimed" | "lrcred" | null;
+  /** Phase 33: lrc.red lyrics — the song's page there (credited and linked wherever they're shown). */
+  source_url?: string | null;
   synced: boolean;
   /** At least one line has word timings. */
   word_synced: boolean;
@@ -2158,10 +2196,10 @@ export interface Lyrics {
 
 /** Phase 32a: lyrics a track could use (`GET /tracks/{id}/lyrics/candidates`); listing saves nothing. */
 export interface LyricsCandidate {
-  /** `current` | `embedded` | `sidecar` | `lrclib:<id>`. */
+  /** `current` | `embedded` | `sidecar` | `lrclib:<id>` | `lrcred:<isrc>` | `retimed:library` | `retimed:lrclib:<id>`. */
   id: string;
   /** Where the lyrics come from; for `current`, the stored source. */
-  source: "lrclib" | "embedded" | "sidecar" | "user" | "lrclib_original";
+  source: "lrclib" | "embedded" | "sidecar" | "user" | "lrclib_original" | "retimed" | "lrcred";
   current: boolean;
   provider_id: string | null;
   /** As LRCLIB has them (null for the file's own lyrics). */
@@ -2184,6 +2222,14 @@ export interface LyricsCandidate {
   offset_ms: number;
   /** Current only: a hand edit or an earlier choice. */
   locked: boolean;
+  /** Phase 33, retimed: how much faster (above 1) or slower the edit plays than its original. */
+  ratio?: number | null;
+  /** Phase 33, retimed: from both recordings' measured tempo (`bpm`) or their lengths (`duration`). */
+  ratio_basis?: "bpm" | "duration" | null;
+  /** Phase 33, retimed from the original in the library. */
+  original_track_id?: UUID | null;
+  /** Phase 33, lrc.red: the song's page there. */
+  link?: string | null;
 }
 
 export interface LyricsCandidates {
@@ -2193,6 +2239,9 @@ export interface LyricsCandidates {
   items: LyricsCandidate[];
   lrclib: "ok" | "disabled" | "not_searched" | "unavailable" | "error";
   lrclib_error: string | null;
+  /** Phase 33: the same states for lrc.red. */
+  lrcred?: "ok" | "disabled" | "not_searched" | "unavailable" | "error";
+  lrcred_error?: string | null;
 }
 
 /** `POST /tracks/{id}/lyrics/choose`: without text the candidate is kept as it is. */
@@ -2217,12 +2266,22 @@ export interface LyricsContribution {
   finished_at: ISODateTime | null;
 }
 
+/** Phase 33: where lyrics come from, ranked by `provider_order`. */
+export type LyricsProvider = "embedded" | "sidecar" | "lrclib" | "lrcred" | "retimed";
+
 export interface LyricsSettings {
   lrclib_enabled: boolean;
   prefetch: boolean;
   write_sidecar: boolean;
   /** People with lyrics.share may publish lyrics to LRCLIB and report wrong ones. */
   sharing: boolean;
+  /** Phase 33: synced lyrics beat plain text; among them the earlier source wins. */
+  provider_order?: LyricsProvider[];
+  /** Phase 33: a speed edit's original lyrics, retimed: kept automatically, or only offered in the chooser. */
+  retimed_lyrics?: "apply" | "suggest";
+  /** Phase 33: also ask lrc.red (off by default; needs a contact email address). */
+  lrcred_enabled?: boolean;
+  lrcred_contact?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -2804,6 +2863,8 @@ export interface InboxItemDetails {
   same_device?: boolean | null;
   quarantine_operation?: string;
   duplicate_tier?: number | null;
+  /** Phase 33: it sounds like this library track but is another version of it (imported, not a duplicate). */
+  related_to?: { track_id: UUID; versions: string[]; library_versions: string[] } | null;
   template?: string | null;
   rule?: string | null;
   codec?: string | null;
@@ -2960,10 +3021,16 @@ export type RewindCard =
       versions: number;
       recordings: { track: RewindTrackSnap | null; plays: number; types: string[] }[];
     }
-  | { type: "version_mix"; alternative_share: number; favorite_type: { slug: string; name: string; plays: number } }
+  /** `basis`: the share is of listening time (`listening_time`), or of plays in reports made before Phase 33. */
+  | { type: "version_mix"; alternative_share: number; basis?: "listening_time" | "plays"; favorite_type: { slug: string; name: string; plays: number } }
   | { type: "top_cover" | "top_original"; track: RewindTrackSnap | null; plays: number }
+  /** Phase 33: who performed the covers you played most. */
+  | { type: "favorite_cover_artist"; artist: RewindArtistSnap; plays: number; covers: number }
+  /** Phase 33: the remix you played most. */
+  | { type: "favorite_remix"; track: RewindTrackSnap | null; plays: number; remixers: string[] }
   | { type: "favorite_remixer"; name: string; plays: number }
-  | { type: "most_versions"; title: string; original_artist: string | null; count: number };
+  /** `count`: versions of one song you played or liked in the period (`played`, `liked`); Phase 18 reports counted the library's. */
+  | { type: "most_versions"; title: string; original_artist: string | null; count: number; played?: number; liked?: number };
 
 export type RewindCardType = RewindCard["type"];
 
@@ -2986,6 +3053,8 @@ export interface RewindReport {
   personality: RewindPersonality | null;
   /** Phase 27: the listener hid the personality (`preferences.rewind.show_personality = false`); it stays stored. */
   personality_hidden?: boolean;
+  /** Phase 33: version insights the listener turned off (`preferences.rewind.hidden_cards`); they stay stored. */
+  hidden_cards?: string[];
   metrics?: Record<string, unknown>;
   finalized: boolean;
   stored: boolean;
@@ -3451,6 +3520,20 @@ export interface VersionType {
   builtin: boolean;
   browsable: boolean;
   track_count: number;
+  /** Phase 33: words that name a custom or module type in titles. */
+  keywords?: string[];
+  /** Phase 33: the module that registered the type. */
+  module_id?: string | null;
+  /** Phase 33: false while that module is switched off or removed (kept, but not offered). */
+  active?: boolean;
+}
+
+/** Phase 33: one source that agreed on a version type. */
+export interface VersionEvidence {
+  origin: "title" | "source_title" | "tags" | "musicbrainz" | "provider" | "audio" | "module" | (string & {});
+  confidence: number;
+  evidence?: string | null;
+  module_id?: string | null;
 }
 
 export interface TrackVersionType {
@@ -3459,6 +3542,17 @@ export interface TrackVersionType {
   origin: string;
   confidence: number | null;
   evidence: unknown;
+  /** Phase 33: every source that agreed, best first. */
+  sources?: VersionEvidence[];
+  module_id?: string | null;
+}
+
+/** Phase 33: something Sonara measured between two recordings. */
+export interface Similarity {
+  method: "fingerprint" | "tempo" | "fp_adjusted" | (string & {});
+  score: number;
+  details: Record<string, unknown>;
+  computed_at: string;
 }
 
 export interface RecordingCredit {
@@ -3466,8 +3560,11 @@ export interface RecordingCredit {
   name: string;
   role: string;
   artist_id: string | null;
+  /** user | title | source_title | tags | musicbrainz | source (what an upload said) | derived */
   origin: string;
   verified: boolean;
+  confidence?: number;
+  evidence?: string | null;
 }
 
 export interface CompositionRef {
@@ -3491,6 +3588,23 @@ export interface Relationship {
   related_track: ApiTrack | null;
   track: ApiTrack | null;
   created_at: string;
+  similarity?: Similarity[];
+}
+
+export interface GenreSuggestion {
+  id: string;
+  name: string;
+  slug: string;
+  reason: "original_recording" | "version_type" | (string & {});
+  confidence: number;
+  evidence: string | null;
+}
+
+export interface VersionCompare {
+  track_id: string;
+  other_id: string;
+  similarity: Similarity[];
+  relationships: Relationship[];
 }
 
 export interface TrackVersions {
@@ -3499,10 +3613,14 @@ export interface TrackVersions {
   credits: RecordingCredit[];
   credits_locked: boolean;
   compositions: Relationship[];
-  derived_from: { relationship: Relationship; track: ApiTrack | null }[];
-  derivatives: { relationship: Relationship; track: ApiTrack | null }[];
-  other_versions: { track: ApiTrack; types: string[]; relation: "original" | "version" | (string & {}); status: string; relationship_id: string | null; confidence: number | null }[];
+  derived_from: { relationship: Relationship; track: ApiTrack | null; similarity?: Similarity[] }[];
+  derivatives: { relationship: Relationship; track: ApiTrack | null; similarity?: Similarity[] }[];
+  other_versions: { track: ApiTrack; types: string[]; relation: "original" | "version" | (string & {}); status: string; relationship_id: string | null; confidence: number | null; similarity?: Similarity[] }[];
   original: { track: ApiTrack | null; missing: boolean; title: string | null; artist: string | null };
+  /** Phase 33: where the recording came from, and genres suggested from its relationships. */
+  source_title?: string | null;
+  source_description?: string | null;
+  genre_suggestions?: GenreSuggestion[];
 }
 
 export interface CompositionDetail extends CompositionRef {
@@ -3542,6 +3660,8 @@ export interface VersionsSettings {
   auto_confirm: number;
   review_floor: number;
   max_title_group: number;
+  /** Phase 33: pairs compared by sound each pass (0: off). */
+  audio_matches_per_run?: number;
 }
 
 export interface CompositionStat {
@@ -4187,6 +4307,14 @@ export interface ExternalDiscoveryPreferences {
   reverse_max_per_composition: number;
   auto_per_day: number;
   min_confidence: number;
+  /** Phase 33: a weekly limit next to the daily one (automatic originals and other versions). */
+  auto_per_week?: number;
+  /** Phase 33: acquire the best versions reverse discovery finds (within the limits). */
+  reverse_acquire?: boolean;
+  /** Phase 33, read-only: the administrator's default original modes apply (you never chose your own). */
+  original_defaults?: boolean;
+  /** Phase 33, read-only: the administrator's floor and caps. */
+  limits?: { min_confidence_floor?: number; max_auto_per_day?: number; max_auto_per_week?: number };
 }
 
 export type WishlistStatus = "interested" | "searching" | "source_available" | "awaiting_approval" | "queued" | "processing" | "added" | "unavailable" | "dismissed";
@@ -4265,6 +4393,73 @@ export interface OriginalInfo {
   mode: OriginalMode | string;
   candidates: DiscoveryCandidate[];
   wishlist: WishlistEntry | null;
+  /** Phase 33: the stored missing-original record (absent on older servers). */
+  record_status?: MissingOriginalStatus | null;
+  /** Where the original's identity comes from; `none` means only the title is known (not established). */
+  identity?: OriginalIdentity | null;
+  established?: boolean;
+  confirmed?: boolean;
+  earliest?: RecordingRef | null;
+  best_known?: RecordingRef | null;
+  direct_source?: RecordingRef | null;
+  last_searched_at?: ISODateTime | null;
+}
+
+/** Phase 33: missing originals (§48.12). */
+export type MissingOriginalStatus = "missing" | "candidate" | "wishlisted" | "acquiring" | "resolved" | "ignored" | "rejected";
+export type OriginalIdentity = "musicbrainz" | "cover_artist" | "credit" | "performer" | "none";
+
+/** A recording of the song told apart from the others (earliest known, best known, the direct source). */
+export interface RecordingRef {
+  recording_id: string | null;
+  title: string;
+  artists: string[];
+  release_year: number | null;
+  provider: string | null;
+  external_id: string | null;
+  why: string | null;
+}
+
+export interface MissingOriginal {
+  track: ApiTrack;
+  version_types: string[];
+  /** `derived_from`: made from the original (an edit, a remix); `recording_of`: another performance of the song. */
+  relationship: "derived_from" | "recording_of";
+  status: MissingOriginalStatus;
+  original_title: string | null;
+  original_artist: string | null;
+  identity: OriginalIdentity | null;
+  established: boolean;
+  candidate: DiscoveryCandidate | null;
+  confidence: number | null;
+  confirmed: boolean;
+  /** Whether an authorized source is known for the candidate (from wishlist searches). */
+  availability: "available" | "unavailable" | "unknown" | null;
+  /** Your wishlist entry for this original. */
+  wishlist: WishlistEntry | null;
+  earliest: RecordingRef | null;
+  best_known: RecordingRef | null;
+  direct_source: RecordingRef | null;
+  evidence: Record<string, unknown>;
+  last_searched_at: ISODateTime | null;
+  updated_at: ISODateTime;
+}
+
+export interface MissingOriginalsPage {
+  items: MissingOriginal[];
+  total: number;
+  counts: Record<MissingOriginalStatus, number>;
+  limit: number;
+  offset: number;
+}
+
+export type MissingOriginalAction = "wishlist" | "acquire" | "find_source" | "search" | "dismiss" | "confirm" | "reject" | "ignore" | "unignore" | "always";
+
+export interface MissingOriginalActionResult {
+  track_id: UUID;
+  ok: boolean;
+  status: MissingOriginalStatus | null;
+  message: string | null;
 }
 
 export type AcquisitionRuleKind = "recommendations" | "followed_releases" | "genres" | "originals" | "creator_catalogs";
@@ -4288,6 +4483,14 @@ export interface DiscoverySettings {
   originals_per_run: number;
   /** Phase 27: storage (GB) automatic acquisitions may use; 0 turns them off. */
   auto_acquire_quota_gb: number;
+  /** Phase 33: original modes for people who never chose their own. */
+  default_original_mode?: OriginalMode;
+  default_original_overrides?: Record<string, OriginalMode>;
+  /** Phase 33: automatic actions need at least this confidence (people may ask for more). */
+  min_confidence_floor?: number;
+  /** Phase 33: caps on each person's automatic acquisitions of originals and other versions. */
+  max_auto_per_day?: number;
+  max_auto_per_week?: number;
 }
 
 // --- Phase 22: module directories --------------------------------------------------------------------------------------

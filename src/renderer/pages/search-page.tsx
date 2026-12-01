@@ -98,14 +98,41 @@ export function SearchPage() {
     );
   }
   const context = { type: "search", id: null };
-  // The best match first: an artist, otherwise an album.
-  const artist = artists[0];
-  const album = albums[0];
-  const top = artist
-    ? { title: artist.name, kind: "Artist", artwork: artist.artwork_url, round: true, route: `/artist/${artist.id}`, play: () => playCollection("artist", artist.id, artist.name) }
-    : album
-      ? { title: album.title, kind: album.artist ? `Album · ${album.artist.name}` : "Album", artwork: album.artwork_url, round: false, route: `/album/${album.id}`, play: () => playCollection("album", album.id, album.title) }
-      : null;
+  type Top = { title: string; kind: string; artwork: string | null; round: boolean; route: string; play: () => unknown };
+  const artistTop = (a: (typeof artists)[number]): Top => ({ title: a.name, kind: "Artist", artwork: a.artwork_url, round: true, route: `/artist/${a.id}`, play: () => playCollection("artist", a.id, a.name) });
+  const albumTop = (a: (typeof albums)[number]): Top => ({
+    title: a.title,
+    kind: a.artist ? `Album · ${a.artist.name}` : "Album",
+    artwork: a.artwork_url,
+    round: false,
+    route: `/album/${a.id}`,
+    play: () => playCollection("album", a.id, a.title),
+  });
+  // The server's best result (what's named exactly that, or what you play most); servers without one: an artist,
+  // otherwise an album.
+  const pick = results.data.top;
+  const pickedTrack = pick?.kind === "track" ? tracks.findIndex((t) => t.id === pick.id) : -1;
+  const pickedAlbum = pick?.kind === "album" ? albums.find((a) => a.id === pick.id) : undefined;
+  const pickedArtist = pick?.kind === "artist" ? artists.find((a) => a.id === pick.id) : undefined;
+  const song = tracks[pickedTrack];
+  const top: Top | null = song
+    ? {
+        title: song.title,
+        kind: `Song · ${song.artists.map((a) => a.name).join(", ")}`,
+        artwork: song.artwork_url,
+        round: false,
+        route: song.album ? `/album/${song.album.id}` : song.artists[0] ? `/artist/${song.artists[0].id}` : `/search?q=${encodeURIComponent(q)}`,
+        play: () => playTracks(tracks, pickedTrack, context),
+      }
+    : pickedAlbum
+      ? albumTop(pickedAlbum)
+      : pickedArtist
+        ? artistTop(pickedArtist)
+        : artists[0]
+          ? artistTop(artists[0])
+          : albums[0]
+            ? albumTop(albums[0])
+            : null;
   return (
     <Page label={`Search results for ${q}`}>
       <div className={top && tracks.length > 0 ? "grid gap-6 pt-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" : "grid gap-6 pt-2"}>

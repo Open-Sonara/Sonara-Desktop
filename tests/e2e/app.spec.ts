@@ -978,6 +978,23 @@ test("a server error on a page names its reference, for the server log", async (
   }
 });
 
+test("search shows the server's top result, a song here, and plays it", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.goto("sonara-app://app/#/search?q=night%20drive");
+    const top = window.locator("section").filter({ has: window.getByRole("heading", { name: "Top result" }) });
+    await expect(top.getByRole("link", { name: "Night Drive" })).toBeVisible();
+    await expect(top.getByText("Song · Aurora Lane")).toBeVisible();
+    await top.getByRole("button", { name: "Play Night Drive" }).click();
+    await expect(window.getByRole("contentinfo", { name: "Player" }).getByText("Night Drive")).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("double-clicking an entry in Your Library plays it", async () => {
   const server = await startFakeSonara();
   const { app, window } = await launchApp();
@@ -1020,6 +1037,38 @@ test("songs the player stops loading free their connection to the server", async
     const playing = () => window.evaluate(() => [...document.querySelectorAll("audio")].find((a) => !a.paused)?.currentTime ?? -1);
     const before = await playing();
     await expect.poll(playing, { timeout: 10_000 }).toBeGreaterThan(before + 1);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("the equalizer picks presets saved on the website, plays an advanced one as it is, and turns off", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  type Eq = { enabled: boolean; bands: unknown[]; preamp_db: number };
+  const playback = () => (server.preferences().preferences as { playback?: { eq_preset?: string; eq?: Eq } }).playback;
+  try {
+    await signIn(window, server.origin);
+    await window.goto("sonara-app://app/#/settings");
+    const main = window.getByRole("main");
+
+    // A preset made in the website's advanced editor: it plays as it is, and the sliders say they don't show it.
+    await main.getByRole("combobox", { name: "Equalizer preset" }).selectOption({ label: "Late night" });
+    await expect.poll(() => playback()?.eq?.bands.length).toBe(3);
+    expect(playback()?.eq_preset).toMatch(/^saved:/);
+    expect(playback()?.eq?.preamp_db).toBe(-2);
+    await expect(main.getByText(/made in the advanced editor on the website \(3 bands\)/)).toBeVisible();
+
+    // Moving a slider switches to the 10 bands.
+    await main.getByRole("slider", { name: "1 kHz", exact: true }).press("ArrowUp");
+    await expect.poll(() => playback()?.eq?.bands.length).toBe(10);
+    expect(playback()?.eq_preset).toBe("custom");
+    await expect(main.getByText(/made in the advanced editor/)).toHaveCount(0);
+
+    // Off, to compare.
+    await main.getByRole("switch", { name: "Equalizer", exact: true }).click();
+    await expect.poll(() => playback()?.eq?.enabled).toBe(false);
   } finally {
     await app.close();
     await server.close();

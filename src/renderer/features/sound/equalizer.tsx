@@ -1,7 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { Slider } from "radix-ui";
 import { usePlaybackPrefs } from "@/components/player/use-playback-prefs";
 import { Button } from "@/components/ui";
-import { EQ_BANDS, EQ_PRESETS, EQ_RANGE_DB, matchPreset } from "@/lib/player/sound";
+import { eqApi } from "@/lib/api/endpoints";
+import { queryKeys } from "@/lib/api/query-keys";
+import { isGraphicLayout } from "@/lib/player/eq";
+import { EQ_BANDS, EQ_PRESETS, EQ_RANGE_DB, matchPreset, SAVED_PRESET } from "@/lib/player/sound";
 import { cn } from "@/lib/utils";
 
 const bandLabel = (hz: number) => (hz >= 1000 ? `${hz / 1000}K` : String(hz));
@@ -26,32 +30,59 @@ export function Select({ value, onChange, options, label, className }: { value: 
 }
 
 /**
- * The 10-band equalizer: a preset, or each band from −12 to +12 dB. Changes are heard at once and saved to your
- * account shortly after, so they follow you to Sonara's other players.
+ * The 10-band equalizer: a preset (Sonara's, or one you saved on the website), or each band from −12 to +12 dB, and
+ * on or off. Changes are heard at once and saved to your account shortly after, so they follow you to Sonara's other
+ * players. An EQ made in the website's advanced editor plays as it is; moving a slider here switches to the 10 bands.
  */
 export function Equalizer({ compact = false }: { compact?: boolean }) {
   const { prefs, update, ready } = usePlaybackPrefs();
-  const presets = [...Object.entries(EQ_PRESETS).map(([value, p]) => ({ value, label: p.label })), ...(prefs.eq_preset === "custom" ? [{ value: "custom", label: "Custom" }] : [])];
+  const saved = useQuery({ queryKey: queryKeys.eqPresets, queryFn: () => eqApi.presets(), staleTime: 60_000, enabled: ready });
+  const mine = saved.data?.items ?? [];
+  const on = prefs.eq.enabled;
+  const graphic = isGraphicLayout(prefs.eq.bands);
+  const known = prefs.eq_preset in EQ_PRESETS || mine.some((p) => `${SAVED_PRESET}${p.id}` === prefs.eq_preset);
+  const presets = [
+    ...Object.entries(EQ_PRESETS).map(([value, p]) => ({ value, label: p.label })),
+    ...mine.map((p) => ({ value: `${SAVED_PRESET}${p.id}`, label: p.name })),
+    ...(known ? [] : [{ value: prefs.eq_preset, label: prefs.eq_preset === "custom" ? "Custom" : "Saved preset" }]),
+  ];
+  const choose = (value: string) => {
+    if (value in EQ_PRESETS) return update({ eq_preset: value, eq_gains: EQ_PRESETS[value]!.gains });
+    const preset = mine.find((p) => `${SAVED_PRESET}${p.id}` === value);
+    if (preset) update({ eq_preset: value, eq: { ...prefs.eq, bands: preset.bands, preamp_db: preset.preamp_db } });
+  };
   const setBand = (index: number, db: number) => {
-    const gains = prefs.eq_gains.map((g, i) => (i === index ? db : g));
+    const gains = (graphic ? prefs.eq_gains : EQ_PRESETS.flat!.gains).map((g, i) => (i === index ? db : g));
     update({ eq_gains: gains, eq_preset: matchPreset(gains) });
   };
-  const flat = prefs.eq_gains.every((g) => g === 0);
+  const flat = graphic && prefs.eq.preamp_db === 0 && prefs.eq_gains.every((g) => g === 0);
   return (
     <div className={cn("grid gap-4", !ready && "pointer-events-none opacity-50")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Select
-          label="Equalizer preset"
-          value={prefs.eq_preset}
-          onChange={(v) => v !== "custom" && update({ eq_preset: v, eq_gains: EQ_PRESETS[v]!.gains })}
-          options={presets}
-          className="min-w-44"
-        />
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-label="Equalizer"
+            title={on ? "Turn the equalizer off" : "Turn the equalizer on"}
+            onClick={() => update({ eq: { ...prefs.eq, enabled: !on } })}
+            className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors", on ? "bg-brand" : "bg-white/25")}
+          >
+            <span aria-hidden className={cn("absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left]", on ? "left-[18px]" : "left-0.5")} />
+          </button>
+          <Select label="Equalizer preset" value={prefs.eq_preset} onChange={choose} options={presets} className="min-w-44" />
+        </div>
         <Button size="sm" variant="ghost" disabled={flat} onClick={() => update({ eq_preset: "flat", eq_gains: EQ_PRESETS.flat!.gains })}>
           Reset
         </Button>
       </div>
-      <div className={cn("grid grid-cols-10 gap-1 rounded-lg bg-white/[0.04] px-2 pb-2 pt-3", compact ? "h-44" : "h-56")} role="group" aria-label="Equalizer bands">
+      {!graphic && (
+        <p className="-mt-1 text-xs text-muted">
+          This equalizer was made in the advanced editor on the website ({prefs.eq.bands.length} {prefs.eq.bands.length === 1 ? "band" : "bands"}) and plays as it is. Moving a slider here switches to the 10 bands.
+        </p>
+      )}
+      <div className={cn("grid grid-cols-10 gap-1 rounded-lg bg-white/[0.04] px-2 pb-2 pt-3", compact ? "h-44" : "h-56", !on && "opacity-50")} role="group" aria-label="Equalizer bands">
         {EQ_BANDS.map((hz, i) => {
           const db = prefs.eq_gains[i] ?? 0;
           return (
