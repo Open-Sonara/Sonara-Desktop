@@ -4,6 +4,10 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-01
+
+The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
+
 ### Added
 - Songs’ own EQs, set on the website, play here too (on top of your equalizer or instead of it), and a crossfade keeps each song’s EQ. The equalizer offers the presets you saved on the website and has an on/off switch to compare. An equalizer made in the website’s advanced editor plays as it is; the 10 sliders say so, and moving one switches to the 10 bands.
 - Search shows the server’s top result, which can be a song: what’s named exactly what you typed, or what you play most (servers before Sonara 1.5 still get an artist or album picked here).
