@@ -4,6 +4,10 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-05
+
+The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
+
 ### Fixed
 - **Clear queue** clears only the songs coming up: the song playing goes on (it used to stop the music). Undo brings them back.
 - Songs sometimes paused by themselves, and you had to press play again: when another device of your account changed the queue (opening Sonara there, adding a song from your phone), this app reloaded the queue from the server and stopped the song. It keeps playing now.
