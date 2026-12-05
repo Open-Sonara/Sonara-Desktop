@@ -550,8 +550,16 @@ test("selects several songs with Ctrl and Shift, then adds, likes, moves and rem
     await rows.nth(1).dragTo(rows.nth(0), { targetPosition: { x: 60, y: 4 } });
     await expect.poll(() => server.playlistTitles("Mixtape")).toEqual(["Night Drive", "Neon Rain", "Neon Rain"]);
     await expect(rows.nth(0)).toContainText("Night Drive");
-    await rows.nth(1).getByText("Neon Rain", { exact: true }).click();
-    await rows.nth(2).getByText("Neon Rain", { exact: true }).click({ modifiers: ["Shift"] });
+    // The moved songs stay selected, so they can be moved again.
+    await expect(playlist.locator('[role="row"][aria-selected="true"]')).toHaveCount(2);
+    await expect(rows.nth(0)).toHaveAttribute("aria-selected", "true");
+    await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+    await rows.nth(0).dragTo(rows.nth(2), { targetPosition: { x: 60, y: 52 } });
+    await expect.poll(() => server.playlistTitles("Mixtape")).toEqual(["Neon Rain", "Night Drive", "Neon Rain"]);
+    await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(rows.nth(2)).toHaveAttribute("aria-selected", "true");
+    await rows.nth(0).getByText("Neon Rain", { exact: true }).click();
+    await rows.nth(2).getByText("Neon Rain", { exact: true }).click({ modifiers: ["Control"] });
     await window.keyboard.press("Delete");
     await expect.poll(() => server.playlistTitles("Mixtape")).toEqual(["Night Drive"]);
   } finally {
@@ -581,6 +589,9 @@ test("selects songs coming up in the queue to play them next or remove them", as
     await expect(window.getByText("2 songs selected")).toBeVisible();
     await window.getByRole("menuitem", { name: "Play next" }).click();
     await expect(items).toHaveText([/Night Drive/, /Neon Rain/, /Neon Rain/]);
+    // They stay selected where they went.
+    await expect(upNext.locator('li[aria-selected="true"]')).toHaveCount(2);
+    await expect(items.nth(0)).toHaveAttribute("aria-selected", "true");
 
     await items.nth(0).click();
     await items.nth(2).click({ modifiers: ["Control"] });

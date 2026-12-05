@@ -35,3 +35,21 @@ export function selectAll(count: number): Selection {
 export function selectedRows(selection: Selection): number[] {
   return [...selection.rows].sort((a, b) => a - b);
 }
+
+/**
+ * The same songs selected after the list changed (moved, filtered, more loaded): rows are found again by their key
+ * (a playlist entry's or queue entry's id, else the track's), so a moved selection stays selected and can be moved
+ * again. Songs no longer in the list drop out; nothing left means nothing selected.
+ */
+export function remapSelection(selection: Selection, before: readonly string[], after: readonly string[]): Selection {
+  const chosen = new Set([...selection.rows].map((i) => before[i]).filter((key): key is string => key !== undefined));
+  if (chosen.size === 0) return noSelection;
+  const rows = new Set<number>();
+  after.forEach((key, i) => {
+    if (chosen.has(key)) rows.add(i);
+  });
+  if (rows.size === 0) return noSelection;
+  const anchorKey = selection.anchor !== null ? before[selection.anchor] : undefined;
+  const anchor = anchorKey !== undefined ? after.indexOf(anchorKey) : -1;
+  return { rows, anchor: anchor >= 0 ? anchor : Math.min(...rows) };
+}

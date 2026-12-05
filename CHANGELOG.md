@@ -4,6 +4,9 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Fixed
+- Songs selected together (Ctrl or Shift) stay selected after you move them, in a playlist and in the queue, so you can move them again. Before, the selection went away after the first move. A click elsewhere or Esc still clears it.
+
 ## [0.9.1] - 2026-12-05
 
 The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.

@@ -5,7 +5,7 @@ import { useRemoteDevice } from "@/components/connect/use-remote";
 import { Artwork } from "@/components/artwork";
 import { EqualizerBars } from "@/components/track-list";
 import { AddToPlaylistSub, menuContent, menuItem, menuSeparator, toggleLikedAll, useAllLiked } from "@/components/track-menu";
-import { clickSelection, noSelection, selectAll, selectedRows, type Selection } from "@/components/track-selection";
+import { clickSelection, noSelection, remapSelection, selectAll, selectedRows, type Selection } from "@/components/track-selection";
 import { Button, IconButton } from "@/components/ui";
 import { isTrackDrag, startTrackDrag } from "@/features/library/track-drag";
 import { artistNames, type QueueEntry } from "@/lib/player/types";
@@ -152,13 +152,14 @@ export function QueueView() {
   const list = useRef<HTMLUListElement>(null);
   const upNext = useMemo(() => (index >= 0 ? queue.slice(index + 1) : queue), [queue, index]);
 
-  // The selection is of songs coming up (by position there); a changed queue starts without one.
+  // The selection is of songs coming up. When the queue changes (a move, a song ending), the same entries stay
+  // selected where they are now, so they can be moved again; a click elsewhere or Esc clears it.
   const listKey = upNext.map((e) => e.uid).join(",");
   const [selection, setSelection] = useState<Selection>(noSelection);
   const [selectionFor, setSelectionFor] = useState(listKey);
   if (selectionFor !== listKey) {
     setSelectionFor(listKey);
-    setSelection(noSelection);
+    setSelection(remapSelection(selection, selectionFor.split(","), listKey.split(",")));
   }
   const selected = selectedRows(selection);
   const hasSelection = selected.length > 0;

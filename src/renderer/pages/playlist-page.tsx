@@ -153,6 +153,7 @@ export function PlaylistPage({ id }: { id: string }) {
         <TrackList
           label={`Songs in ${p.name}`}
           tracks={visibleTracks}
+          rowKeys={visible.map((e) => e.id)}
           onPlay={(i) => playTracks(tracks, rows.indexOf(visible[i]!), context)}
           onMove={canReorder && visible === rows ? (from, to, place) => void move(from, to, place) : undefined}
           onRemove={canRemove ? (indexes) => void remove(indexes.map((i) => visible[i]).filter((e): e is PlaylistEntry => Boolean(e))) : undefined}

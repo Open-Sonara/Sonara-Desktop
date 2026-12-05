@@ -14,7 +14,7 @@ import type { TrackDownload } from "@/desktop/api";
 import { isTrackDrag, startTrackDrag } from "@/features/library/track-drag";
 import { Artwork } from "./artwork";
 import { TrackContextMenu, TrackDropdown, menuItem, type MenuKit } from "./track-menu";
-import { clickSelection, noSelection, selectAll, selectedRows, type Selection } from "./track-selection";
+import { clickSelection, noSelection, remapSelection, selectAll, selectedRows, type Selection } from "./track-selection";
 
 export function ArtistLinks({ artists, className }: { artists: { id: string; name: string }[]; className?: string }) {
   return (
@@ -63,6 +63,8 @@ export interface TrackListProps {
   pending?: readonly PendingSong[];
   /** Removes a pending song’s slot from the playlist. */
   onRemovePending?: (song: PendingSong) => void;
+  /** Each row's identity (a playlist entry's id) when a song can be in the list twice; the track's id otherwise. */
+  rowKeys?: readonly string[];
   /** A column of its own before the duration (when each song played, in the listening history). */
   meta?: { label: string; cell: (index: number) => ReactNode };
   label: string;
@@ -87,6 +89,7 @@ export function TrackList({
   pending = [],
   onRemovePending,
   meta,
+  rowKeys,
   label,
 }: TrackListProps) {
   const currentId = usePlayerStore((s) => selectCurrentEntry(s)?.track.id ?? null);
@@ -96,13 +99,14 @@ export function TrackList({
   const musicVideos = useAppPrefs((s) => s.musicVideos);
   const table = useRef<HTMLDivElement>(null);
 
-  // The selection belongs to this list of songs: another list (a filter, a reorder, more loaded) starts without one.
-  const listKey = useMemo(() => tracks.map((t) => t.id).join(","), [tracks]);
+  // When the list changes (a move, a filter, more loaded), the same songs stay selected where they are now, so a
+  // moved selection can be moved again; a click elsewhere or Esc clears it.
+  const listKey = useMemo(() => (rowKeys ?? tracks.map((t) => t.id)).join(","), [rowKeys, tracks]);
   const [selection, setSelection] = useState<Selection>(noSelection);
   const [selectionFor, setSelectionFor] = useState(listKey);
   if (selectionFor !== listKey) {
     setSelectionFor(listKey);
-    setSelection(noSelection);
+    setSelection(remapSelection(selection, selectionFor.split(","), listKey.split(",")));
   }
   const selected = selectedRows(selection);
   const selectedTracks = selected.map((i) => tracks[i]).filter((t): t is ApiTrack => Boolean(t));
