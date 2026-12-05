@@ -147,7 +147,7 @@ export function QueueView() {
   const queue = usePlayerStore((s) => s.queue);
   const index = usePlayerStore((s) => s.index);
   const current = usePlayerStore(selectCurrentEntry);
-  const clear = usePlayerStore((s) => s.clearQueue);
+  const clear = usePlayerStore((s) => s.clearUpcoming);
   const remote = useRemoteDevice();
   const list = useRef<HTMLUListElement>(null);
   const upNext = useMemo(() => (index >= 0 ? queue.slice(index + 1) : queue), [queue, index]);

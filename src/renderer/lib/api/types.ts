@@ -55,6 +55,9 @@ export const PERMISSIONS = [
   "flow.manage",
   // Phase 31 (Sonara Storage): storage locations, providers, routing, the cache, migrations and replication.
   "storage.manage",
+  // Phase 35 (Sonara Collections): personal collections and monitoring; shared and system collections, profiles.
+  "collections.use",
+  "collections.manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -1322,6 +1325,19 @@ export interface SpotifyStatus {
   scopes: string[];
 }
 
+/**
+ * A playlist listed from a music-service account that this person already brought into Sonara: monitored (a
+ * subscription), imported (an import whose playlist still exists) or importing (an import that hasn't made its playlist
+ * yet). `name` is the Sonara playlist's, or the import's or subscription's while there's no playlist.
+ */
+export interface InSonara {
+  status: "monitored" | "imported" | "importing";
+  name: string;
+  playlist_id: string | null;
+  import_id: string | null;
+  subscription_id: string | null;
+}
+
 export interface SpotifyPlaylist {
   id: string;
   name: string;
@@ -1332,6 +1348,8 @@ export interface SpotifyPlaylist {
   image_url: string | null;
   url: string;
   can_monitor: boolean;
+  /** Null when not in Sonara yet; older servers leave it out. */
+  in_sonara?: InSonara | null;
 }
 
 /** Phase 24: a person's TIDAL connection (metadata only). */
@@ -1359,6 +1377,8 @@ export interface TidalPlaylist {
   track_count: number | null;
   image_url: string | null;
   url: string;
+  /** Null when not imported yet; older servers leave it out. */
+  in_sonara?: InSonara | null;
 }
 
 export interface IntegrationSettings {

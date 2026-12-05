@@ -653,12 +653,15 @@ test("undo and redo: songs added to and removed from a playlist, a move, a like,
     await window.keyboard.press("Control+z");
     await expect.poll(() => server.likedTracks()).toEqual([]);
 
-    // A cleared queue comes back.
+    // Clear queue clears what's up next (the song playing goes on), and comes back.
     await window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
     await window.getByRole("main").getByRole("button", { name: "Play City Lights" }).click();
     await window.getByRole("button", { name: "Queue", exact: true }).click();
     await window.getByRole("button", { name: "Clear queue" }).click();
-    await expect(window.getByText("The queue is empty.", { exact: false })).toBeVisible();
+    await expect(window.getByText("Nothing after this song.")).toBeVisible();
+    await expect(window.getByRole("contentinfo", { name: "Player" }).getByText("Night Drive")).toBeVisible();
+    await expect.poll(async () => (await audioState(window)).paused).toBe(false);
+    await expect(window.getByRole("button", { name: "Clear queue" })).toHaveCount(0);
     await undoIn("Cleared the queue").click();
     await expect(window.getByRole("list", { name: "Next up" }).getByRole("listitem")).toHaveText([/Neon Rain/]);
   } finally {

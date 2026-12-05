@@ -54,13 +54,26 @@ export interface PlayerActions {
     index: number,
     options: { positionSeconds: number; shuffle: boolean; repeat: RepeatMode; context: PlaybackContext | null },
   ) => void;
+  /**
+   * Takes a remembered queue (another device changed it) without touching playback: `tracks[keepAt]` is the song
+   * playing here, and the current entry stays in its place as it is, so the song plays on without loading again.
+   * Does nothing when `tracks[keepAt]` isn't the current song.
+   */
+  rebaseQueue: (
+    tracks: Track[],
+    keepAt: number,
+    options: { shuffle: boolean; repeat: RepeatMode; context: PlaybackContext | null },
+  ) => void;
   playNext: (tracks: Track | Track[]) => void;
   addToQueue: (tracks: Track | Track[]) => void;
   removeFromQueue: (uid: string) => void;
   /** New details of tracks in the queue (after an edit): titles, artists, covers change; playback doesn't. */
   updateTracks: (tracks: Track[]) => void;
   moveInQueue: (from: number, to: number) => void;
+  /** Empties the queue and stops: nothing is playing afterwards. */
   clearQueue: () => void;
+  /** "Clear queue": removes the songs coming up after the current one; the song playing (and what played before it) stays. */
+  clearUpcoming: () => void;
   jumpTo: (index: number) => void;
   next: () => void;
   previous: () => void;
@@ -164,6 +177,15 @@ export const createPlayerStore = (random: () => number = Math.random) =>
           });
         },
 
+        rebaseQueue: (tracks, keepAt, { shuffle, repeat, context }) => {
+          const { queue, index } = get();
+          const current = index >= 0 ? queue[index] : undefined;
+          if (!current || keepAt < 0 || keepAt >= tracks.length || tracks[keepAt].id !== current.track.id) return;
+          const entries = toEntries(tracks);
+          entries[keepAt] = current;
+          set({ queue: entries, baseOrder: entries.map((e) => e.uid), index: keepAt, shuffle, repeat, context });
+        },
+
         playNext: (tracks) => {
           const entries = toEntries(asArray(tracks));
           if (entries.length === 0) return;
@@ -244,6 +266,16 @@ export const createPlayerStore = (random: () => number = Math.random) =>
         },
 
         clearQueue: () => set({ ...resetPlayback(), queue: [], baseOrder: [], context: null }),
+
+        clearUpcoming: () => {
+          const { queue, baseOrder, index } = get();
+          // Nothing is current (an empty queue): nothing can keep playing either.
+          if (index < 0 || index >= queue.length) return get().clearQueue();
+          if (index === queue.length - 1) return;
+          const kept = queue.slice(0, index + 1);
+          const uids = new Set(kept.map((e) => e.uid));
+          set({ queue: kept, baseOrder: baseOrder.filter((uid) => uids.has(uid)) });
+        },
 
         jumpTo: (target) => {
           const { queue } = get();
