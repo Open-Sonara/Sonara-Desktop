@@ -58,6 +58,16 @@ export const PERMISSIONS = [
   // Phase 35 (Sonara Collections): personal collections and monitoring; shared and system collections, profiles.
   "collections.use",
   "collections.manage",
+  // Phase 36 (Sonara Quality): see quality, keep personal profiles and request upgrades; shared profiles,
+  // assignments, approvals, reviews and backups of replaced assets.
+  "quality.use",
+  "quality.manage",
+  // Phase 38 (Sonara Migration): bring your own data from other apps; servers, folders, media, other people's data,
+  // destructive steps, rollback of any migration and the migration settings.
+  "migration.use",
+  "migration.manage",
+  // Phase 39 (Subsonic apps): app passwords and Subsonic API keys for apps that speak the OpenSubsonic API (/rest).
+  "subsonic.use",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -256,11 +266,21 @@ export interface UpdateMeRequest {
   history_enabled?: boolean;
 }
 
+/** The account a claim invitation (Phase 38) takes over: an inactive account an administrator set up for someone. */
+export interface InviteClaim {
+  username: string;
+  display_name: string;
+  /** A migration set the account up with data imported from another app. */
+  imported: boolean;
+}
+
 export interface InviteCheck {
   valid: boolean;
   role: string | null;
   email: string | null;
   expires_at: ISODateTime | null;
+  /** Set for a valid claim invitation only (absent from servers before Phase 38). */
+  claim?: InviteClaim | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -546,7 +566,7 @@ export interface SettingsLimits {
 
 export type ScanKind = "incremental" | "full";
 export type ScanState = "queued" | "running" | "completed" | "failed" | "cancelled";
-export type ScanTrigger = "manual" | "scheduled" | "setup" | "root_added" | "watch";
+export type ScanTrigger = "manual" | "scheduled" | "setup" | "root_added" | "watch" | "migration";
 
 export interface Scan {
   id: UUID;
@@ -559,6 +579,8 @@ export interface Scan {
   files_updated: number;
   files_unchanged: number;
   files_missing: number;
+  /** Phase 38: files found at a new path and kept with their history (move and rename detection). */
+  files_moved?: number;
   errors: number;
   error_samples: { path: string; error: string }[];
   message: string | null;
@@ -916,6 +938,12 @@ export interface HistoryItem {
   played_ms: number;
   completed: boolean;
   track: ApiTrack;
+  /** Phase 38: imported from another service (`imported_from` is the source's name). */
+  imported?: boolean;
+  imported_from?: string | null;
+  /** False when the source didn't say how long it played (no listening time). */
+  duration_known?: boolean;
+  time_precision?: "second" | "minute" | "day";
 }
 
 // ---------------------------------------------------------------------------
@@ -1190,6 +1218,8 @@ export interface SettingsGroups extends AllSettings {
   storage_background: StorageBackgroundSettings;
   /** Phase 34: local networks and stored streaming variants (storage.manage). */
   storage_streaming: StorageStreamingSettings;
+  /** Phase 39: Subsonic apps on /rest and the token sign-in (system.manage). */
+  subsonic: SubsonicSettings;
 }
 
 /** Settings group `subscriptions` (system.manage): the schedule new subscriptions start with. */
@@ -1205,7 +1235,8 @@ export type AnySettingsGroup = keyof SettingsGroups;
 // Phase 5: subscriptions (synchronized sources)
 
 export type SubscriptionMode = "sync" | "snapshot" | "metadata_only";
-export type SubscriptionAcquisitionMode = "none" | "manual_approval" | "automatic";
+/** `wishlist` (Phase 37, Sonara Watch): matched-nothing entries go to the owner's wishlist; needs no acquisition permission. */
+export type SubscriptionAcquisitionMode = "none" | "manual_approval" | "automatic" | "wishlist";
 export type SubscriptionSchedule = "hourly" | "every_6_hours" | "every_12_hours" | "daily" | "weekly" | "manual" | "custom";
 export type RemovalPolicy = "unlink" | "keep";
 export type SubscriptionEntryStatus =
@@ -1217,7 +1248,9 @@ export type SubscriptionEntryStatus =
   | "unavailable"
   | "filtered"
   | "failed"
-  | "removed";
+  | "removed"
+  /** Phase 37: on the owner's wishlist (the subscription's mode is `wishlist`). */
+  | "wishlisted";
 
 export interface Subscription {
   id: UUID;
@@ -1247,7 +1280,8 @@ export interface Subscription {
 export interface SubscriptionSettingsBody {
   name?: string;
   mode: SubscriptionMode;
-  acquisition_mode: SubscriptionAcquisitionMode;
+  /** Left out: unchanged on update; on create, the person's monitoring profile's playlist behaviour, else `none`. */
+  acquisition_mode?: SubscriptionAcquisitionMode;
   schedule: SubscriptionSchedule;
   cron?: string | null;
   removal_policy: RemovalPolicy;
@@ -1278,6 +1312,10 @@ export interface SyncRun {
   unavailable: number;
   /** YouTube subscriptions: videos linked to their tracks by this sync. */
   videos_linked?: number;
+  /** Phase 37: entries edited at the source, replaced by another track, and available again. */
+  metadata_changed?: number;
+  replaced?: number;
+  newly_available?: number;
   error: string | null;
   created_at: ISODateTime;
   started_at: ISODateTime | null;
@@ -1420,6 +1458,8 @@ export interface ServiceKeyService {
   /** Every required key has a value (a service with none required: any of its keys). */
   configured: boolean;
   fields: ServiceKeyField[];
+  /** What's wrong beyond the keys (Last.fm: the key's owner needs Last.fm Pro since 1 December 2026), or null. */
+  notice?: string | null;
 }
 
 /** API keys of other services, set in Settings → Integrations → API keys instead of the server's environment. */
@@ -2200,7 +2240,26 @@ export interface StreamInfo {
   variant?: string | null;
   /** Phase 34: where the server thinks the client is (only on servers with remote storage). */
   network?: "local" | "remote";
+  /** Phase 36: the asset whose bytes are sent (another asset of the recording on a fallback). Absent on older servers. */
+  audio_file_id?: UUID;
+  /** Phase 36: the bit depth of a lossless delivery; null for a lossy one (absent on older servers). */
+  bit_depth?: number | null;
+  /** Phase 36: the lossless source is verified lossless (decoded, intact, no lossy-origin indicators). */
+  verified_lossless?: boolean;
+  /** Phase 36: the analysed authenticity of a lossless delivery's source (absent when not analysed). */
+  authenticity?: StreamAuthenticity;
+  /** Phase 36: another asset (or the previous asset's stored variant) is sent instead of the preferred one. */
+  fallback?: boolean;
+  /** Why: every copy of the preferred asset is unreachable, or a promoted asset's variants are still being made. */
+  fallback_reason?: "preferred_unreachable" | "previous_variant";
+  /** Phase 36: the listener's playback mode (Settings → Playback). */
+  mode?: PlaybackQualityMode;
 }
+
+export type StreamAuthenticity = "no_indicators" | "possible_lossy_origin" | "likely_lossy_origin" | "confirmed_by_source" | "not_assessable";
+
+/** Phase 36: how the server picks a stream's quality (`preferences.playback.quality_mode`); "custom" uses the listener's own qualities. */
+export type PlaybackQualityMode = "original" | "highest_compatible" | "balanced" | "data_saver" | "automatic" | "custom";
 
 export type StreamDelivery = "local" | "cached" | "proxied" | "direct" | "gateway";
 
@@ -2560,6 +2619,39 @@ export interface StatsOverview {
   new_artists: number;
   first_played_at: ISODateTime | null;
   history_enabled: boolean;
+  /** Phase 38: what the numbers are made of (native and imported plays, what's missing). */
+  coverage?: StatsCoverage;
+}
+
+/** Phase 38: imported play counts (totals without dates): in tracks' play counts, never in a period's numbers. */
+export interface StatsImportedAggregates {
+  plays: number;
+  tracks: number;
+  sources: number;
+  /** False when the imported-history preference leaves them out here. */
+  counted: boolean;
+}
+
+/** Phase 38: what a period's statistics or Rewind are made of. */
+export interface StatsCoverage {
+  native_events: number;
+  imported_events: number;
+  /** Imported plays the preference leaves out (excluded sources). */
+  excluded_events: number;
+  /** Plays imported without a played duration: they count as plays, with no listening time. */
+  unknown_duration_events: number;
+  unknown_duration_plays: number;
+  /** Plays known only to the day (left out of the hours of the day). */
+  day_precision_events: number;
+  /** Imported plays of recordings not in the library (in totals, not in top lists). */
+  unmatched_events: number;
+  /** Listening time with the tracks' lengths for plays without a duration (an estimate, labelled as one). */
+  estimated_listening_ms: number | null;
+  imported_aggregates: StatsImportedAggregates | null;
+  history_starts_at: ISODateTime | null;
+  imported_included: boolean;
+  incomplete: boolean;
+  notes: ("starts_mid_period" | "unknown_durations" | "undated_plays" | "day_precision" | "imported_excluded" | string)[];
 }
 
 export interface StatsArtistCard {
@@ -3057,7 +3149,8 @@ export interface RewindAlbumSnap {
 }
 
 export type RewindCard =
-  | { type: "listening_time"; minutes: number; hours: number; previous_minutes: number | null }
+  /** Phase 38: `unknown_duration_plays` imported without a duration add no minutes; `estimated_minutes` counts their tracks' lengths. */
+  | { type: "listening_time"; minutes: number; hours: number; previous_minutes: number | null; unknown_duration_plays?: number; estimated_minutes?: number | null }
   | { type: "variety"; tracks: number; artists: number; albums: number }
   | { type: "albums_discovered"; count: number }
   | { type: "top_track"; track: RewindTrackSnap | null; plays: number; runners_up: { track: RewindTrackSnap | null; plays: number }[] }
@@ -3119,6 +3212,10 @@ export interface RewindReport {
   finalized: boolean;
   stored: boolean;
   generated_at: string;
+  /** Phase 38: imported listening history now covers part of this stored report's period (regenerate to include it). */
+  stale?: boolean;
+  stale_at?: string | null;
+  coverage?: StatsCoverage;
 }
 
 export interface RewindPeriods {
@@ -3384,14 +3481,23 @@ export interface TrackIdentifiers {
 }
 
 export interface HistoryImportStatus {
-  state: "queued" | "running" | "completed" | "failed";
+  state: "queued" | "running" | "paused" | "completed" | "failed";
   provider: string;
-  username: string;
+  username: string | null;
   fetched: number;
   added: number;
+  /** Listens already in Sonara (imported before, or the same play from another source or this server). */
   already_known: number;
+  /** Phase 38: listens matched to a play already in Sonara (part of `already_known`). */
+  merged?: number;
+  /** Imported plays of recordings not in the library (kept, linked when the recording arrives). */
   unmatched: number;
   error?: string | null;
+  /** Phase 38: the personal Sonara Migration job doing the import. */
+  job_id?: UUID;
+  source_id?: UUID | null;
+  started_at?: ISODateTime;
+  finished_at?: ISODateTime | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -4886,4 +4992,59 @@ export interface Waveform {
   bars: number[];
   count: number;
   duration_ms: number;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 39: Subsonic apps (the OpenSubsonic API at /rest; API.md "Managing app passwords and API keys")
+
+/** `password`: an app password (with the username, in every Subsonic app); `api_key`: a Subsonic API key (`apiKey`, newer OpenSubsonic apps). */
+export type SubsonicCredentialKind = "password" | "api_key";
+
+/** An app password or Subsonic API key, never its secret. */
+export interface SubsonicCredential {
+  id: UUID;
+  kind: SubsonicCredentialKind;
+  name: string;
+  /** The secret's last 4 characters. */
+  hint: string;
+  created_at: ISODateTime;
+  last_used_at: ISODateTime | null;
+  /** The app's name (its `c` parameter) when it was last used. */
+  last_client: string | null;
+  revoked_at: ISODateTime | null;
+}
+
+/** `GET /me/subsonic` (subsonic.use; not for demo guests or API keys). */
+export interface MeSubsonic {
+  /** Subsonic apps are turned on on this server (settings group `subsonic`). */
+  enabled: boolean;
+  /** The older token sign-in (`t` and `s`) is accepted. */
+  token_auth: boolean;
+  username: string;
+  /** SONARA_PUBLIC_URL, or null: use the website's own address. */
+  server_url: string | null;
+  /** Newest first, revoked ones included until deleted. */
+  credentials: SubsonicCredential[];
+}
+
+/** `POST /me/subsonic/credentials` → 201: the secret is in this answer only. */
+export interface SubsonicCredentialCreated {
+  credential: SubsonicCredential;
+  secret: string;
+}
+
+/** `GET /subsonic/credentials` (users.manage): everyone's, with their owners. */
+export interface SubsonicAdminCredential extends SubsonicCredential {
+  user_id: UUID;
+  username: string;
+  display_name: string;
+  last_ip: string | null;
+}
+
+/** Settings group `subsonic` (system.manage). */
+export interface SubsonicSettings {
+  /** Answer the OpenSubsonic API at /rest; credentials are kept while it's off. */
+  enabled: boolean;
+  /** Accept the token sign-in (md5 of the app password and a salt), which older apps need. */
+  token_auth: boolean;
 }

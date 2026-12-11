@@ -137,7 +137,15 @@ export type FlowFieldType =
   | "storage_location"
   /** Sonara Collections (Phase 35): a collection the person can see, or a collection profile they can use. */
   | "collection"
-  | "collection_profile";
+  | "collection_profile"
+  /** Sonara Quality (Phase 36): a quality profile the person can use (official, server or their own). */
+  | "quality_profile"
+  /** Sonara Watch (Phase 37): a release group of the shared catalog (owned or not), or one of the person's monitoring targets. */
+  | "release_group"
+  | "monitoring_target"
+  /** Sonara Migration (Phase 38): one of the person's migration sources, or one of their migration jobs. */
+  | "migration_source"
+  | "migration_job";
 
 /** Someone to choose in step settings (`GET /flow/people`). */
 export interface FlowPerson {

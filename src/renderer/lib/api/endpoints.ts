@@ -160,6 +160,7 @@ import type {
   Waveform,
   CreateSubscriptionRequest,
   Subscription,
+  SubscriptionAcquisitionMode,
   SubscriptionEntry,
   SubscriptionEntryStatus,
   SubscriptionSchedule,
@@ -289,6 +290,10 @@ import type {
   DiscoverySources,
   RecordingVideos,
   ModuleRegistry,
+  MeSubsonic,
+  SubsonicAdminCredential,
+  SubsonicCredentialCreated,
+  SubsonicCredentialKind,
 } from "./types";
 
 const enc = encodeURIComponent;
@@ -507,7 +512,8 @@ export const tracksApi = {
   analysis: (id: string) => api.get<TrackAnalysis>(`/tracks/${enc(id)}/analysis`),
   /** Phase 25: loudness bars for the waveform seek bar (404 until analyzed). */
   waveform: (id: string, signal?: AbortSignal) => api.get<Waveform>(`/tracks/${enc(id)}/waveform`, { signal }),
-  streamInfo: (id: string, q: { formats?: string; quality?: string; bitrate?: number; device_id?: string }, signal?: AbortSignal) =>
+  /** `metered` (Phase 36): the connection is metered or saves data ("automatic" playback mode then uses data saver). */
+  streamInfo: (id: string, q: { formats?: string; quality?: string; bitrate?: number; device_id?: string; metered?: boolean }, signal?: AbortSignal) =>
     api.get<StreamInfo>(`/tracks/${enc(id)}/stream-info`, { query: { ...q }, signal }),
   lyrics: (id: string) => api.get<Lyrics>(`/tracks/${enc(id)}/lyrics`),
   fetchLyrics: (id: string, force = false) => api.post<Lyrics>(`/tracks/${enc(id)}/lyrics/fetch`, undefined, { query: { force: force || undefined } }),
@@ -1054,7 +1060,14 @@ export const subscriptionsApi = {
   /** Check every one of your subscriptions now. */
   syncAll: () => api.post<{ queued: number; running: number }>("/subscriptions/sync-all"),
   /** The schedule new subscriptions start with. */
-  defaults: () => api.get<{ schedule: SubscriptionSchedule; cron: string | null }>("/subscriptions/defaults"),
+  /** `behaviours` / `acquisition_mode`: what the person's monitoring profile does with a new playlist (Phase 37). */
+  defaults: () =>
+    api.get<{
+      schedule: SubscriptionSchedule;
+      cron: string | null;
+      behaviours?: ("notify" | "discovery_playlist" | "wishlist" | "acquire")[];
+      acquisition_mode?: SubscriptionAcquisitionMode | null;
+    }>("/subscriptions/defaults"),
   /** Administrators: give every subscription on the server this schedule. */
   applySchedule: (body: { schedule: SubscriptionSchedule; cron?: string | null }) => api.post<{ updated: number }>("/subscriptions/apply-schedule", body),
   history: (id: string) => api.get<ItemList<SyncRun>>(`/subscriptions/${enc(id)}/history`),
@@ -1224,6 +1237,22 @@ export const themesApi = {
   install: (theme: unknown) => api.post<{ action: "installed" | "updated"; theme: Theme }>("/themes", { theme }),
   setEnabled: (id: string, enabled: boolean) => api.patch<Theme>(`/themes/${enc(id)}`, { enabled }),
   remove: (id: string) => api.delete<void>(`/themes/${enc(id)}`),
+};
+
+/**
+ * Phase 39: Subsonic apps. App passwords and Subsonic API keys for apps that speak the OpenSubsonic API (/rest);
+ * signed-in sessions only (refused to Sonara API keys and demo guests). A secret is in `create`'s answer only.
+ */
+export const subsonicApi = {
+  mine: () => api.get<MeSubsonic>("/me/subsonic"),
+  create: (body: { name: string; kind: SubsonicCredentialKind }) => api.post<SubsonicCredentialCreated>("/me/subsonic/credentials", body),
+  /** Revokes a live credential; deletes one already revoked. */
+  revoke: (id: string) => api.delete<void>(`/me/subsonic/credentials/${enc(id)}`),
+  /** Everyone's (users.manage), newest first, revoked ones included. */
+  everyone: (params: { userId?: string; limit?: number; cursor?: string | null } = {}) =>
+    api.get<Paginated<SubsonicAdminCredential>>("/subsonic/credentials", { query: { user_id: params.userId, limit: params.limit, cursor: params.cursor } }),
+  /** Revokes anyone's credential (users.manage); deletes one already revoked. */
+  revokeAny: (id: string) => api.delete<void>(`/subsonic/credentials/${enc(id)}`),
 };
 
 /** Phase 25: themes and templates from the Sonara registry. */

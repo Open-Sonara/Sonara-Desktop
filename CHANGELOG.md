@@ -4,6 +4,12 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Added
+- When a song's usual file can't be reached (its storage location is down), the song carries on where it was with another version of the recording the server plays instead, on servers that do this (Sonara 1.8 and later). Before, it stopped with an error.
+
+### Changed
+- The player's shared parts are in step with Sonara 1.11 (API types for Quality, Watch, Migration and Subsonic apps; nothing else changes in this app).
+
 ### Fixed
 - Songs selected together (Ctrl or Shift) stay selected after you move them, in a playlist and in the queue, so you can move them again. Before, the selection went away after the first move. A click elsewhere or Esc still clears it.
 
