@@ -6,11 +6,16 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ### Added
 - When a song's usual file can't be reached (its storage location is down), the song carries on where it was with another version of the recording the server plays instead, on servers that do this (Sonara 1.8 and later). Before, it stopped with an error.
+- **Songs you play without your server count too:** plays wait on this computer while the server can't be reached, for up to 30 days, and are sent once it's back. They're only ever sent for the account that played them; signing out or clearing your listening history forgets them.
+- On Sonara 1.15 and later, your Insights know more about what you play here: that it was this computer, what you started it from (a mix, a radio, a search, an artist, a playlist, your library), whether the server was away, and how much of the song you heard. A song you move to another device with Sonara Connect goes on as one play there instead of becoming two. Music videos from your server count as watched, too.
+- The app notices when your server goes away while it's open (it says **Offline** at the top) and when it's back: it asks every half minute, and at once when you return to the window. What couldn't be loaded then loads by itself.
 
 ### Changed
-- The player's shared parts are in step with Sonara 1.11 (API types for Quality, Watch, Migration and Subsonic apps; nothing else changes in this app).
+- The player's shared parts are in step with Sonara 1.15. Servers before 1.15 get plays the way they know them.
 
 ### Fixed
+- When the app had started without a connection and the network came back, the player could make way for the loading screen for a moment and the music stopped. It keeps playing now.
+- A radio station that was only open here, paused, could fetch more songs and save its copy of the queue over the one another device was playing. Stations go on only while this computer plays.
 - Songs selected together (Ctrl or Shift) stay selected after you move them, in a playlist and in the queue, so you can move them again. Before, the selection went away after the first move. A click elsewhere or Esc still clears it.
 
 ## [0.9.1] - 2026-12-05

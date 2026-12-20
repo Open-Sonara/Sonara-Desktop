@@ -68,6 +68,15 @@ export const PERMISSIONS = [
   "migration.manage",
   // Phase 39 (Subsonic apps): app passwords and Subsonic API keys for apps that speak the OpenSubsonic API (/rest).
   "subsonic.use",
+  // Phase 40 (Sonara Vault): your own recycle bin, revisions and restores; library restores and protected-operation
+  // reviews; destinations, policies, keys, settings and instance restores.
+  "vault.use",
+  "vault.restore",
+  "vault.manage",
+  // Phase 42 (Sonara Blend): create Blends (being invited, voting and looking need only library.stream).
+  "blend.use",
+  // Phase 43 (Sonara Insights): make dashboards, reports, exports and shares (one's own numbers need only library.stream).
+  "insights.use",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -191,6 +200,8 @@ export interface SessionFeatures {
   webhooks: boolean;
   single_sign_on: boolean;
   demo?: DemoFeatures | null;
+  /** Phase 43: what `POST /playback/events` understands: 2 = the optional fields, batches and diagnostics. */
+  playback_events?: number;
 }
 
 export interface SessionResponse {
@@ -897,7 +908,12 @@ export interface PlaybackQueue {
   context: QueueContext | null;
   version: number;
   updated_at: ISODateTime;
+  /** Phase 43: what put each track there, in `tracks`' order (absent on older servers). */
+  sources?: QueueEntrySource[];
 }
+
+/** `context` (the list that was played), `user`, or what started the track as plays name it: `autoplay`, `mix:daily-1`. */
+export type QueueEntrySource = string;
 
 export interface PutQueueRequest {
   track_ids: UUID[];
@@ -907,6 +923,8 @@ export interface PutQueueRequest {
   repeat_mode: RepeatModeApi;
   context?: QueueContext | null;
   expected_version?: number;
+  /** One per track id. Only for servers with `features.playback_events` 2 or more. */
+  sources?: QueueEntrySource[];
 }
 
 export interface PatchQueueRequest {
@@ -924,6 +942,36 @@ export interface PlaybackEventRequest {
   played_ms: number;
   final: boolean;
   context?: QueueContext | null;
+
+  // From here on only for servers with `features.playback_events` 2 or more (Phase 43).
+  schema_version?: number;
+  /** This device's clock when it sends the report: the server corrects a wrong one. */
+  client_time?: ISODateTime;
+  /** This device's clock when the play last moved. */
+  ended_at?: ISODateTime;
+  client?: string;
+  device_id?: UUID;
+  source_kind?: string;
+  source_ref?: string;
+  /** Time at the clock while it played. */
+  wall_ms?: number;
+  /** Distinct parts of the track heard. */
+  covered_ms?: number;
+  /** How long its end went on under the next song. */
+  crossfade_ms?: number;
+  start_position_ms?: number;
+  end_position_ms?: number;
+  /** Average over the play. */
+  speed?: number;
+  offline?: boolean;
+  shuffle?: boolean;
+  repeat_mode?: RepeatModeApi;
+  /** The `client_event_id` of the part before (another device, or this page before a reload). */
+  continues?: string;
+  /** Over here, but it may go on elsewhere. */
+  interrupted?: boolean;
+  pauses?: number;
+  seeks?: number;
 }
 
 export interface PlaybackEventResponse {
@@ -931,6 +979,31 @@ export interface PlaybackEventResponse {
   counted: boolean;
   completed: boolean;
   skipped: boolean;
+  /** Why it wasn't recorded: `history_off`, `shared` (only passed on to the person's services: go on), `deleted`. */
+  reason?: string | null;
+}
+
+export interface PlaybackEventBatchRequest {
+  client_time: ISODateTime;
+  /** At most 100. */
+  events: PlaybackEventRequest[];
+}
+
+export interface PlaybackEventBatchResponse {
+  /** One per event, in their order. None is worth sending again. */
+  results: { client_event_id: string | null; status: "recorded" | "duplicate" | "refused"; reason?: string | null }[];
+}
+
+export type PlaybackErrorCode = "network" | "decode" | "not_supported" | "not_found" | "denied" | "unavailable" | "stalled" | "other";
+
+/** `POST /playback/diagnostics`: how playing a song went, without saying which. */
+export interface PlaybackDiagnosticsRequest {
+  client: string;
+  delivery: "stream" | "offline";
+  startup_ms?: number;
+  stalls?: number;
+  stalled_ms?: number;
+  errors?: PlaybackErrorCode[];
 }
 
 export interface HistoryItem {
@@ -2036,11 +2109,15 @@ export interface RecognitionSettings {
 
 export type RuleMatch = "all" | "any";
 
+/** The period a condition goes by (Phase 43): a preset of the catalog's `periods`, or two dates (both included). */
+export type RulePeriod = { preset: string } | { from: string; to: string };
+
 export interface RuleCondition {
   field: string;
   op: string;
   value?: unknown;
   value2?: unknown;
+  period?: RulePeriod | null;
 }
 
 export interface RuleGroup {
@@ -2059,10 +2136,14 @@ export interface SmartField {
   unit: string | null;
   minimum: number | null;
   maximum: number | null;
+  /** Since 1.15.0: a condition on it carries a period, or may (without one: all time). */
+  period?: "needed" | "possible" | null;
 }
 
 export interface SmartFieldCatalog {
   fields: SmartField[];
+  /** Since 1.15.0: the presets a condition's `period` may name. */
+  periods?: { value: string; label: string }[];
   sorts: string[];
   formats: string[];
   keys: string[];
@@ -2087,6 +2168,7 @@ export interface SmartTemplate {
   rules: RuleGroup;
   sort: string;
   sort_direction: SmartSortDirection;
+  limit_tracks?: number | null;
 }
 
 export interface SmartPreview {
@@ -2107,6 +2189,8 @@ export interface SmartPlaylist {
   refreshed_at: ISODateTime | null;
   error: string | null;
   uses_listening_data: boolean;
+  /** Since 1.15.0: it has no rules, Sonara Insights fills it once a day. What it asks is told to its owner only. */
+  insights?: { summary: string | null; question: Record<string, unknown> | null } | null;
 }
 
 export interface CreateSmartPlaylistBody extends SmartConfig {
@@ -2193,6 +2277,11 @@ export interface SearchExtras {
   genres: { id: UUID; name: string }[];
   moods: { id: UUID; name: string; kind: MoodKind }[];
   tags: { id: UUID; name: string }[];
+  /** Phase 42 (absent on older servers): Blends you're in, by name; `kind` is always "blend". */
+  blends?: { id: UUID; name: string; kind: string }[];
+  /** Phase 43 (absent on older servers): your Insights dashboards and reports by name; a report's `kind` is its scope. */
+  insights_dashboards?: { id: UUID; name: string }[];
+  insights_reports?: { id: UUID; name: string; kind: string }[];
 }
 
 export interface SearchSuggestion {
@@ -2419,6 +2508,10 @@ export interface Device {
   created_at: ISODateTime;
   online: boolean;
   active: boolean;
+  /** Phase 43: the person's own name for devices that belong together. */
+  group_name?: string | null;
+  /** Phase 43: past the 50 listed ones; back in the list as soon as it connects again. */
+  hidden?: boolean;
 }
 
 export interface DeviceCreateRequest {
@@ -2431,6 +2524,7 @@ export interface DeviceCreateRequest {
 
 export interface DeviceUpdateRequest {
   name?: string;
+  group_name?: string | null;
   quality_override?: ServerStreamingQuality | null;
   remote_quality_override?: ServerStreamingQuality | null;
 }
@@ -2447,6 +2541,10 @@ export interface ConnectState {
   queue_version?: number;
   device_id?: UUID;
   updated_at?: ISODateTime;
+  /** Phase 43: the play being reported and what started the track, for the device that takes over. */
+  play_id?: string;
+  source_kind?: string;
+  source_ref?: string;
 }
 
 export interface ConnectStatus {
@@ -2504,7 +2602,25 @@ export interface PlaylistActivity {
   updated_at: ISODateTime;
 }
 
-export type NotificationCategory = "playlists" | "imports" | "subscriptions" | "downloads" | "library" | "system" | "account" | "flow";
+export type NotificationCategory =
+  | "playlists"
+  | "imports"
+  | "subscriptions"
+  | "downloads"
+  | "library"
+  | "system"
+  | "account"
+  | "rewind"
+  | "flow"
+  | "collections"
+  | "quality"
+  | "watch"
+  | "migration"
+  | "vault"
+  | "timemachine"
+  | "blend"
+  | "scrobbling"
+  | "insights";
 
 export interface AppNotification {
   id: UUID;
@@ -2606,7 +2722,9 @@ export interface StatsOverview {
   plays: number;
   completed: number;
   skips: number;
+  /** Different recordings played; `unmatched_tracks` (Phase 43) of them aren't in the library. */
   tracks: number;
+  unmatched_tracks?: number;
   artists: number;
   albums: number;
   active_days: number;
@@ -3161,7 +3279,8 @@ export type RewindCard =
   | { type: "longest_streak"; days: number; start: string; end: string }
   | { type: "busiest_day"; date: string; minutes: number; plays: number }
   | { type: "top_hour"; hour: number }
-  | { type: "first_track" | "last_track"; track: RewindTrackSnap | null; played_at: string }
+  /** `date`: the local day; `timed` false: only the day is known (an import). Reports made before 1.15 have neither. */
+  | { type: "first_track" | "last_track"; track: RewindTrackSnap | null; played_at: string; date?: string; timed?: boolean }
   | { type: "repeat_day"; track: RewindTrackSnap | null; date: string; plays: number }
   | { type: "rising_artist"; artist: RewindArtistSnap; plays: number; previous_plays: number }
   | { type: "new_favorites"; artists: { artist: RewindArtistSnap; plays: number }[] }
@@ -3183,7 +3302,13 @@ export type RewindCard =
   | { type: "favorite_remix"; track: RewindTrackSnap | null; plays: number; remixers: string[] }
   | { type: "favorite_remixer"; name: string; plays: number }
   /** `count`: versions of one song you played or liked in the period (`played`, `liked`); Phase 18 reports counted the library's. */
-  | { type: "most_versions"; title: string; original_artist: string | null; count: number; played?: number; liked?: number };
+  | { type: "most_versions"; title: string; original_artist: string | null; count: number; played?: number; liked?: number }
+  /** Phase 43, the Rewind of one artist or genre: its part of all plays, and (an artist) its place among `among` artists. */
+  | { type: "share_of_listening"; name: string; plays: number; of_plays: number; share: number; place: number | null; among: number | null }
+  /** Phase 43, same: `count` of the `of` tracks played were new to the listener. */
+  | { type: "tracks_discovered"; count: number; of: number }
+  /** Phase 43, the Rewind of one artist: the first play ever known, in this period or before it. */
+  | { type: "first_listen"; track: RewindTrackSnap | null; date: string; in_period: boolean };
 
 export type RewindCardType = RewindCard["type"];
 
@@ -3196,11 +3321,26 @@ export interface RewindPersonality {
   note: string;
 }
 
+/** Phase 43: what a Rewind is about when it isn't all of the listening. */
+export interface RewindScope {
+  kind: "artist" | "genre";
+  id: string;
+  name: string;
+  artwork_id: string | null;
+}
+
 export interface RewindReport {
   version: number;
   kind: RewindKind;
+  /** Phase 43: the artist or genre it's about; null for all listening. */
+  scope?: RewindScope | null;
+  /** Phase 43: the days it's compared with; `same_part`: a running period against the same part of the one before. */
+  compared_with?: { first_day: string; last_day: string; same_part: boolean } | null;
+  /** Phase 43: stored before this Sonara version, which counts some things differently (regenerating counts it again). */
+  counted_before?: string | null;
   period: { key: string; start: string | null; end: string | null; first_day: string; last_day: string; days: number; tz: string };
-  totals: { listening_ms: number; plays: number; completed: number; skips: number; tracks: number; artists: number; albums: number; active_days: number };
+  /** `unmatched_tracks` (Phase 43): those of `tracks` that aren't in the library. */
+  totals: { listening_ms: number; plays: number; completed: number; skips: number; tracks: number; unmatched_tracks?: number; artists: number; albums: number; active_days: number };
   available: boolean;
   cards: RewindCard[];
   personality: RewindPersonality | null;
@@ -3246,6 +3386,11 @@ export interface RewindArchiveItem {
   top_artist: RewindArtistSnap | null;
   personality: string | null;
   generated_at: string;
+  /** Phase 43. */
+  scope?: RewindScope | null;
+  stale?: boolean;
+  stale_at?: string | null;
+  counted_before?: string | null;
 }
 
 export interface RewindPlaylist {
@@ -3527,6 +3672,8 @@ export interface Video {
   official: boolean;
   channel: string | null;
   duration_ms: number | null;
+  /** Phase 43: watched for this long, it's a play (`POST /videos/{id}/plays`). */
+  counts_after_ms?: number;
   thumbnail_artwork_id: string | null;
   thumbnail_url: string | null;
   local_copy: boolean;
@@ -3591,7 +3738,8 @@ export interface VideoSettings {
 // ---------------------------------------------------------------------------
 // Phase 17: workspace and library sidebar
 
-export type LibraryKind = "liked" | "playlist" | "smart_playlist" | "folder" | "album" | "artist" | "genre" | "page" | "divider";
+/** `blend` (Phase 42): a Blend you're in; everyone in it has it in their library. */
+export type LibraryKind = "liked" | "playlist" | "smart_playlist" | "blend" | "folder" | "album" | "artist" | "genre" | "page" | "divider";
 export type LibraryFilter = "all" | "playlists" | "albums" | "artists" | "genres" | "folders" | "smart" | "downloads";
 export type LibrarySort = "custom" | "recent_played" | "recent_added" | "alphabetical" | "creator" | "most_played";
 export type LibraryAction = "play" | "shuffle" | "pin" | "unpin" | "rename" | "edit" | "move" | "share" | "duplicate" | "remove" | "delete" | "open";
@@ -3671,6 +3819,8 @@ export interface Workspace {
   layouts: { id: string; name: string; preset: string | null; active: boolean; config: WorkspaceLayout; updated_at: string }[];
   presets: { id: string; name: string; description: string; config: WorkspaceLayout }[];
   panels: WorkspacePanels;
+  /** Phase 43 (absent on older servers): whether Sonara Insights is on for the server and for you. Else Statistics is in its place. */
+  insights?: boolean;
 }
 
 
@@ -4985,6 +5135,11 @@ export interface TemplateApplyResult {
   widget_id?: string;
   organization_template?: string;
   added?: number;
+  /** Phase 43: `insights_dashboard`, `insights_report`, `insights_card`. */
+  dashboard_id?: string;
+  report_id?: string;
+  design_id?: string;
+  review?: Record<string, unknown>;
 }
 
 /** `GET /tracks/{id}/waveform`: 160 loudness bars (0–255). */

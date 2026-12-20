@@ -4,7 +4,8 @@
  */
 import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent, type ReactNode } from "react";
 
-function currentPath(): string {
+/** The current page, for code outside React. */
+export function currentPath(): string {
   const hash = window.location.hash.replace(/^#/, "");
   return hash.startsWith("/") ? hash : "/";
 }

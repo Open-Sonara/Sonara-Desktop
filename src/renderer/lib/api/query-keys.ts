@@ -68,7 +68,8 @@ export const queryKeys = {
   rewindAll: ["rewind"] as const,
   rewindPeriods: ["rewind", "periods"] as const,
   rewindArchive: ["rewind", "archive"] as const,
-  rewindReport: (period: string) => ["rewind", "report", period] as const,
+  rewindScopedArchive: ["rewind", "archive", "scoped"] as const,
+  rewindReport: (period: string, scope = "") => ["rewind", "report", period, scope] as const,
   rewindPlaylists: (period: string) => ["rewind", "playlists", period] as const,
   rewindQuiz: (id: string) => ["rewind", "quiz", id] as const,
   rewindAchievements: ["rewind", "achievements"] as const,
@@ -104,6 +105,8 @@ export const queryKeys = {
   lyricsContributions: (id: string) => ["lyrics", id, "contributions"] as const,
   lyricsCandidates: (id: string) => ["lyrics", id, "candidates"] as const,
   devices: ["devices"] as const,
+  /** With the hidden ones (Phase 43); under `devices`, so invalidating those refreshes it too. */
+  devicesAll: ["devices", "all"] as const,
   // Phase 9
   playlistMembers: (id: string) => ["playlists", "members", id] as const,
   playlistActivity: (id: string) => ["playlists", "activity", id] as const,

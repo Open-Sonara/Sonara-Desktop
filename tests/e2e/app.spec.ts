@@ -85,6 +85,103 @@ test("downloads an album and plays it with the server gone", async () => {
   }
 });
 
+test("songs played without the server are counted once it's back, and the music goes on meanwhile", async () => {
+  test.setTimeout(120_000);
+  let server = await startFakeSonara(0, { audioSeconds: 60 });
+  const port = Number(new URL(server.origin).port);
+  const first = await launchApp();
+  await signIn(first.window, server.origin);
+  await first.window.goto(`sonara-app://app/#/album/${ALBUM_ID}`);
+  await first.window.getByRole("button", { name: "Download City Lights" }).click();
+  await first.window.goto("sonara-app://app/#/downloads");
+  await expect(first.window.getByText(/2 of 2 songs/)).toBeVisible({ timeout: 20_000 });
+  await first.app.close();
+  await server.close();
+
+  // Started without the server, which then can't say who is signed in.
+  const { app, window } = await launchApp(first.userData);
+  const offline = window.getByRole("status").filter({ hasText: "Offline" });
+  const comesBack = async () => {
+    server = await startFakeSonara(port, { audioSeconds: 60 });
+    await window.evaluate(() => {
+      globalThis.dispatchEvent(new Event("blur"));
+      globalThis.dispatchEvent(new Event("focus"));
+    });
+    await expect(offline).toHaveCount(0);
+  };
+  const player = window.getByRole("contentinfo", { name: "Player" });
+  try {
+    await expect(offline).toBeVisible({ timeout: 20_000 });
+    await window.goto("sonara-app://app/#/downloads");
+    await window.getByRole("button", { name: "Play City Lights" }).click();
+    await expect.poll(async () => (await audioState(window)).time, { timeout: 15_000 }).toBeGreaterThan(2);
+    await window.getByRole("button", { name: "Next" }).click();
+    await expect(player.getByText("Neon Rain")).toBeVisible();
+
+    // The server is back: the app notices by itself, the song goes on, and the first one is reported.
+    const times = await window.evaluate(() => {
+      const seen: number[] = [];
+      const paused: string[] = [];
+      (globalThis as unknown as { heard: { seen: number[]; paused: string[] } }).heard = { seen, paused };
+      for (const audio of document.querySelectorAll("audio")) {
+        audio.addEventListener("pause", () => paused.push("pause"));
+        audio.addEventListener("emptied", () => paused.push("emptied"));
+        audio.addEventListener("timeupdate", () => seen.push(audio.currentTime));
+      }
+      return document.querySelectorAll("audio").length;
+    });
+    expect(times).toBeGreaterThan(0);
+    await comesBack();
+    await expect.poll(() => server.reports().filter((r) => r.late)).toMatchObject([{ track_id: TRACK_IDS[0], final: true, client: "desktop", offline: true, source_kind: "library" }]);
+    expect(server.reports()[0]!.played_ms).toBeGreaterThan(1500);
+    const heard = () => window.evaluate(() => (globalThis as unknown as { heard: { seen: number[]; paused: string[] } }).heard);
+    const before = (await heard()).seen.length;
+    await expect.poll(async () => (await heard()).seen.length).toBeGreaterThan(before + 4);
+    expect((await heard()).paused).toEqual([]);
+    await expect(player.getByText("Neon Rain")).toBeVisible();
+
+    // Gone again while the app is open: a page that can't load says so, and the play waits again.
+    await server.close();
+    await window.goto("sonara-app://app/#/history");
+    await expect(offline).toBeVisible({ timeout: 20_000 });
+    await window.getByRole("button", { name: "Previous" }).click();
+    await window.getByRole("button", { name: "Previous" }).click();
+    await expect(player.getByText("Night Drive")).toBeVisible();
+    await comesBack();
+    await expect.poll(() => server.reports().filter((r) => r.late && r.final)).toMatchObject([{ track_id: TRACK_IDS[1], client: "desktop", source_kind: "library" }]);
+    // What couldn't load then loads by itself.
+    await expect(window.getByRole("heading", { name: "Listening history", level: 1 })).toBeVisible();
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("a play says where it was started, and signing out reports the one under way first", async () => {
+  const server = await startFakeSonara();
+  const { app, window } = await launchApp();
+  try {
+    await signIn(window, server.origin);
+    await window.getByRole("button", { name: "Play Daily Mix 1" }).click({ force: true });
+    await expect.poll(async () => (await audioState(window)).time, { timeout: 15_000 }).toBeGreaterThan(1);
+    await window.getByRole("button", { name: "Next" }).click();
+    await expect.poll(() => server.reports()).toMatchObject([{ track_id: TRACK_IDS[0], final: true, client: "desktop", offline: false, source_kind: "mix", source_ref: "daily-1" }]);
+
+    await expect(window.getByRole("contentinfo", { name: "Player" }).getByText("Neon Rain")).toBeVisible();
+    await window.waitForTimeout(1500);
+    await window.getByRole("button", { name: /^Account:/ }).click();
+    await window.getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(window.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+    expect(server.reports().at(-1)).toMatchObject({ track_id: TRACK_IDS[1], final: true });
+    const paths = server.seen.map((r) => r.path);
+    expect(paths.lastIndexOf("POST /api/v1/playback/events")).toBeLessThan(paths.indexOf("POST /api/v1/auth/logout"));
+    expect(await window.evaluate(() => localStorage.getItem("sonara.desktop.listeners"))).toBe("{}");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
 test("downloads stay with the account that made them: not after signing out, not for someone else on the same server", async () => {
   test.setTimeout(90_000);
   const server = await startFakeSonara();

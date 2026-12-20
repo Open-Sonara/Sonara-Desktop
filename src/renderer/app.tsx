@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
+import { QueryCache, QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { Tooltip } from "radix-ui";
 import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
@@ -9,7 +9,8 @@ import { ServersScreen } from "@/features/onboarding/servers-screen";
 import { SignInScreen } from "@/features/onboarding/sign-in-screen";
 import { PlayerShell } from "@/features/shell/player-shell";
 import { isApiError } from "@/lib/api/errors";
-import { AuthProvider, useAuth } from "@/lib/auth/auth-provider";
+import { queryKeys } from "@/lib/api/query-keys";
+import { AuthProvider, isOfflineError, useAuth } from "@/lib/auth/auth-provider";
 import { navigate, splitPath, useLocation } from "@/router";
 
 // Switching back to the app from another window counts as coming back (the page never becomes hidden then, which is
@@ -30,7 +31,14 @@ focusManager.setEventListener((setFocused) => {
 });
 
 function createQueryClient(): QueryClient {
-  return new QueryClient({
+  const client = new QueryClient({
+    queryCache: new QueryCache({
+      // The server went away while the app is open: ask who's signed in, which says so (and notices when it's back).
+      onError: (error) => {
+        const me = client.getQueryState(queryKeys.me);
+        if (isOfflineError(error) && me?.data && !me.error && me.fetchStatus === "idle") void client.refetchQueries({ queryKey: queryKeys.me, exact: true });
+      },
+    }),
     defaultOptions: {
       queries: {
         staleTime: 60_000,
@@ -39,6 +47,7 @@ function createQueryClient(): QueryClient {
       },
     },
   });
+  return client;
 }
 
 function Splash() {

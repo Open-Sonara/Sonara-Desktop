@@ -4,7 +4,7 @@ import { favoritesApi, radioApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
 import type { ApiTrack } from "@/lib/api/types";
 import { preparePlayback, toPlayerTrack } from "@/lib/library/track-mapping";
-import type { PlaybackContext, Track } from "@/lib/player/types";
+import type { PlaybackContext, PlaySource, Track } from "@/lib/player/types";
 import { useLikesStore } from "@/stores/likes-store";
 import { usePlayerStore } from "@/stores/player-store";
 import { selectRemoteDevice, selectRemoteState, useConnectStore } from "@/stores/connect-store";
@@ -14,25 +14,28 @@ import { useAppPrefs, withoutExplicit } from "@/features/settings/app-prefs";
 import { addSongs } from "@/features/undo/playlist-changes";
 import { changeQueue } from "@/features/undo/queue-changes";
 import { change } from "@/features/undo/undo";
+import { currentPath } from "@/router";
+import { playSource } from "./play-source";
 
 /**
  * Plays a list of tracks from `startIndex`. Tracks that can't play are left out, and explicit ones when this
- * computer's setting says so (a chosen explicit song moves the start on to the next one).
+ * computer's setting says so (a chosen explicit song moves the start on to the next one). `source`: what it's started
+ * from, where neither the context nor the page says so.
  */
-export function playTracks(source: ApiTrack[], startIndex = 0, context: PlaybackContext | null = null, options: { shuffle?: boolean } = {}): void {
-  const start0 = source[startIndex];
-  const allowed = withoutExplicit(source);
+export function playTracks(tracks: ApiTrack[], startIndex = 0, context: PlaybackContext | null = null, options: { shuffle?: boolean; source?: PlaySource } = {}): void {
+  const start0 = tracks[startIndex];
+  const allowed = withoutExplicit(tracks);
   let from = start0 ? allowed.indexOf(start0) : 0;
-  if (from < 0) from = allowed.findIndex((t) => source.indexOf(t) > startIndex);
+  if (from < 0) from = allowed.findIndex((t) => tracks.indexOf(t) > startIndex);
   const prepared = preparePlayback(allowed, Math.max(0, from));
   if (prepared.tracks.length === 0) {
-    toast.error(allowed.length === 0 && source.length > 0 ? "These songs are explicit, and explicit content is off in Settings." : "None of these tracks can be played.");
+    toast.error(allowed.length === 0 && tracks.length > 0 ? "These songs are explicit, and explicit content is off in Settings." : "None of these tracks can be played.");
     return;
   }
   const player = usePlayerStore.getState();
   if (options.shuffle !== undefined && options.shuffle !== player.shuffle) player.toggleShuffle();
   const start = options.shuffle ? Math.floor(Math.random() * prepared.tracks.length) : prepared.startIndex;
-  player.setQueue(prepared.tracks, start, { autoplay: true, context });
+  player.setQueue(prepared.tracks, start, { autoplay: true, context, source: options.source ?? playSource(context, currentPath()) });
   if (prepared.startUnplayable) toast.info("That track can’t be played, so the next one started.");
 }
 
@@ -41,13 +44,13 @@ const songs = (count: number, title?: string) => (count === 1 && title ? `“${t
 export function playNext(tracks: ApiTrack[] | Track[]): void {
   const items = withoutExplicitItems(tracks).map((t) => ("stream_url" in t && "format" in t ? toPlayerTrack(t as ApiTrack) : (t as Track)));
   if (items.length === 0) return;
-  changeQueue(`${songs(items.length, items[0]?.title)} ${items.length === 1 ? "plays" : "play"} next`, () => usePlayerStore.getState().playNext(items), { notify: true });
+  changeQueue(`${songs(items.length, items[0]?.title)} ${items.length === 1 ? "plays" : "play"} next`, () => usePlayerStore.getState().playNext(items, playSource(null, currentPath())), { notify: true });
 }
 
 export function addToQueue(tracks: ApiTrack[] | Track[]): void {
   const items = withoutExplicitItems(tracks).map((t) => ("stream_url" in t && "format" in t ? toPlayerTrack(t as ApiTrack) : (t as Track)));
   if (items.length === 0) return;
-  changeQueue(`Added ${songs(items.length, items[0]?.title)} to the queue`, () => usePlayerStore.getState().addToQueue(items), { notify: true });
+  changeQueue(`Added ${songs(items.length, items[0]?.title)} to the queue`, () => usePlayerStore.getState().addToQueue(items, playSource(null, currentPath())), { notify: true });
 }
 
 /** Saves songs to Liked Songs or removes them (shown at once); throws, after putting them back, when that fails. */

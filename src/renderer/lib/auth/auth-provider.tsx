@@ -11,6 +11,9 @@ import { isApiError } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { MeResponse, Preferences, SessionResponse, User } from "@/lib/api/types";
 import { desktop } from "@/desktop/api";
+import { currentAppState } from "@/desktop/server";
+import { rememberListener } from "@/features/player/known-listener";
+import { leaveReporting } from "@/lib/player/play-reporting";
 import { usePlayerStore } from "@/stores/player-store";
 
 interface AuthContextValue {
@@ -35,21 +38,47 @@ export function isOfflineError(error: unknown): boolean {
   return isApiError(error) && (error.code === "offline" || error.status === 502 || error.status === 504);
 }
 
+/** While the server can't be reached, how often the app asks whether it's back. */
+const ASK_AGAIN_MS = 30_000;
+const SERVER_BACK = ["server-back"] as const;
+
+async function whoIsSignedIn(): Promise<MeResponse | null> {
+  try {
+    return await authApi.me();
+  } catch (error) {
+    if (isApiError(error) && error.status === 401) return null;
+    throw error;
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const me = useQuery<MeResponse | null>({
     queryKey: queryKeys.me,
-    queryFn: async () => {
-      try {
-        return await authApi.me();
-      } catch (error) {
-        if (isApiError(error) && error.status === 401) return null;
-        throw error;
-      }
-    },
+    queryFn: whoIsSignedIn,
     retry: (count, error) => isOfflineError(error) && count < 1,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: (query) => query.state.data !== undefined,
+  });
+  const offline = isOfflineError(me.error);
+  // Asked apart from `me`: a query that never had an answer starts over as "loading" when it's asked again, and the
+  // player (with the song it plays) would make way for the loading screen. Only an answer changes `me`.
+  const serverBack = useQuery({
+    queryKey: SERVER_BACK,
+    queryFn: async () => {
+      queryClient.setQueryData(queryKeys.me, await whoIsSignedIn());
+      // It's back: what couldn't be loaded meanwhile loads now.
+      void queryClient.refetchQueries({ type: "active", predicate: (query) => query.queryKey[0] !== SERVER_BACK[0] && isOfflineError(query.state.error) });
+      return true;
+    },
+    enabled: offline,
+    refetchInterval: ASK_AGAIN_MS,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: "always",
+    networkMode: "always",
+    retry: false,
+    staleTime: 0,
   });
 
   // A session that ends mid-use (revoked, expired) sends the person back to sign in.
@@ -70,6 +99,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     usePlayerStore.getState().pause();
+    // The play under way is reported while the session still works; none stays here for the next person.
+    await leaveReporting().catch(() => undefined);
+    const origin = currentAppState()?.server?.origin;
+    if (origin) rememberListener(origin, null);
     try {
       await authApi.logout();
     } catch {
@@ -92,10 +125,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signOut,
       features: me.data?.features ?? null,
       meError: me.error,
-      offline: isOfflineError(me.error),
-      refetchMe: () => void me.refetch(),
+      offline,
+      refetchMe: () => void (offline ? serverBack.refetch() : me.refetch()),
     }),
-    [me, applySession, signOut, queryClient],
+    [me, offline, serverBack, applySession, signOut, queryClient],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

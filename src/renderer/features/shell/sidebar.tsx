@@ -13,6 +13,7 @@ import { useAppPrefs } from "@/features/settings/app-prefs";
 import { useOffline } from "@/features/offline/use-offline";
 import { droppedTrackIds, isTrackDrag } from "@/features/library/track-drag";
 import { addToPlaylist, setLikedMany } from "@/features/player/actions";
+import { FROM_LIBRARY } from "@/features/player/play-source";
 import { playlistsApi, workspaceApi } from "@/lib/api/endpoints";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { LibraryEntry, LibraryMove } from "@/lib/api/types";
@@ -259,7 +260,7 @@ export function Sidebar() {
             to={route}
             draggable={false}
             aria-current={active ? "page" : undefined}
-            onDoubleClick={playable ? () => void playCollection(entry.kind, entry.id, entry.title) : undefined}
+            onDoubleClick={playable ? () => void playCollection(entry.kind, entry.id, entry.title, { source: FROM_LIBRARY }) : undefined}
             className={cn("flex select-none items-center gap-3 rounded-md p-2 hover:bg-hover compact:py-1", active && "bg-active hover:bg-active", over === "into" && "bg-active ring-1 ring-brand")}
             style={{ paddingLeft: 8 + depth * 16 }}
           >
@@ -276,7 +277,7 @@ export function Sidebar() {
             <button
               type="button"
               aria-label={`Play ${entry.title}`}
-              onClick={() => void playCollection(entry.kind, entry.id, entry.title)}
+              onClick={() => void playCollection(entry.kind, entry.id, entry.title, { source: FROM_LIBRARY })}
               className="absolute top-2 grid size-12 place-items-center rounded-md bg-black/50 text-white opacity-0 compact:top-1 compact:size-8 group-hover:opacity-100 focus-visible:opacity-100"
               style={{ left: 8 + depth * 16 }}
             >

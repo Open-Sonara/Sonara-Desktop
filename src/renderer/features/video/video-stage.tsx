@@ -1,17 +1,23 @@
 import { ExternalLink, Music2 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
 import { openExternal } from "@/desktop/api";
+import { videosApi } from "@/lib/api/endpoints";
+import { watchCounter } from "@/lib/videos/plays";
 import { closeVideo, videoEnded } from "@/lib/videos/switch";
-import { embedStartUrl, youtubeEmbedUrl } from "@/lib/videos/videos";
+import { embedStartUrl, streamUrlWithQuality, youtubeEmbedUrl } from "@/lib/videos/videos";
+import { useConnectStore } from "@/stores/connect-store";
 import { useVideoStore, type ActiveVideo } from "@/stores/video-store";
 
 /** A video file from Sonara (or a downloaded copy) in the system's own video player controls. */
 function FileVideo({ active, onTime }: { active: ActiveVideo; onTime: (t: number) => void }) {
   const ref = useRef<HTMLVideoElement>(null);
   const playback = active.link.video.playback;
-  const src = playback.type === "file" ? playback.stream_url : "";
+  // This computer as the server knows it when the video opens (a later change would load the video again).
+  const src = useMemo(() => (playback.type === "file" ? streamUrlWithQuality(playback.stream_url, "original", useConnectStore.getState().deviceId) : ""), [playback]);
+  // Counts as watched once, after the time the server asks for (older servers don't count videos).
+  const plays = useMemo(() => watchCounter(active.link.video.counts_after_ms, () => void videosApi.played(active.link.video.id).catch(() => undefined)), [active]);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -30,7 +36,10 @@ function FileVideo({ active, onTime }: { active: ActiveVideo; onTime: (t: number
       autoPlay
       playsInline
       className="aspect-video w-full rounded-lg bg-black"
-      onTimeUpdate={(e) => onTime(e.currentTarget.currentTime)}
+      onTimeUpdate={(e) => {
+        onTime(e.currentTarget.currentTime);
+        plays.onTime(e.currentTarget.currentTime, true);
+      }}
       onEnded={() => videoEnded()}
       onError={() => {
         toast.error("This video couldn’t be played. The audio continues.");

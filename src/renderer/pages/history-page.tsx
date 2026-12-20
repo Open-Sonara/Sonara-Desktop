@@ -15,6 +15,7 @@ import { errorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { HistoryItem } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/auth-provider";
+import { forgetWaitingPlays } from "@/lib/player/play-reporting";
 import { useCollectionPlaying } from "./use-collection-playing";
 
 const PAGE = 100;
@@ -136,6 +137,7 @@ export function HistoryPage() {
         onConfirm={async () => {
           try {
             await historyApi.clear();
+            await forgetWaitingPlays(); // plays this computer still holds, too
             await queryClient.invalidateQueries({ queryKey: queryKeys.history });
             setFilter("");
             toast.success("Listening history cleared");

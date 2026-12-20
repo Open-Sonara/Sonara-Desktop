@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import { albumsApi, favoritesApi, playlistsApi, recommendationsApi, tracksApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
 import type { ApiTrack, LibraryEntry } from "@/lib/api/types";
+import type { PlaySource } from "@/lib/player/types";
 import { playTracks } from "@/features/player/actions";
 
 /** The server returns at most 200 items a page; a collection is read page by page, up to this many tracks. */
@@ -40,8 +41,9 @@ export async function collectionTracks(kind: CollectionKind | string, id: string
   }
 }
 
-/** Plays (or shuffles) a whole collection from a card or the library list. */
-export async function playCollection(kind: CollectionKind | string, id: string | null, title: string, shuffle = false): Promise<void> {
+/** Plays (or shuffles) a whole collection from a card or the library list (`source`: what it's started from, when that
+ *  isn't the page). */
+export async function playCollection(kind: CollectionKind | string, id: string | null, title: string, { shuffle = false, source }: { shuffle?: boolean; source?: PlaySource } = {}): Promise<void> {
   try {
     const tracks = await collectionTracks(kind, id);
     if (tracks.length === 0) {
@@ -49,7 +51,7 @@ export async function playCollection(kind: CollectionKind | string, id: string |
       return;
     }
     const type = kind === "smart_playlist" ? "playlist" : kind;
-    playTracks(tracks, 0, { type, id }, { shuffle });
+    playTracks(tracks, 0, { type, id }, { shuffle, source });
   } catch (error) {
     toast.error(errorMessage(error, `Couldn’t play “${title}”.`));
   }

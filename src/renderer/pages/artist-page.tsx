@@ -39,7 +39,7 @@ export function ArtistPage({ id }: { id: string }) {
         playing={playing}
         disabled={a.tracks.length === 0}
         onPlay={() => (current ? toggle() : void playCollection("artist", id, a.name))}
-        onShuffle={() => void playCollection("artist", id, a.name, true)}
+        onShuffle={() => void playCollection("artist", id, a.name, { shuffle: true })}
       >
         <SaveToLibraryButton type="artist" id={id} title={a.name} />
         <Button size="sm" onClick={() => void startRadio("artist", id)}>

@@ -30,7 +30,11 @@ The server signs people in with a `sonara_session` cookie whose value is the ses
 
 Sonara Connect's socket can't go through a protocol handler, so the player opens it straight to the server (`wss://server/ws/connect`); `session.webRequest` adds the token and the server's own `Origin` to that request only. The page's Content Security Policy allows exactly that socket.
 
-When the server can't be reached, the proxy answers with the API's error envelope (`503`, code `offline`); the player then opens offline with the downloads.
+When the server can't be reached, the proxy answers with the API's error envelope (`503`, code `offline`); the player then opens offline with the downloads. The auth provider asks every 30 seconds (and when the window gets the focus) whether the server is back. It asks with a query of its own: the session's query has no answer yet when the app started offline, and asking that one again would show the loading screen and stop the music. A request that fails this way while the app is open makes it check too (`createQueryClient` in `app.tsx`).
+
+## Reporting plays
+
+The shared `ListeningReporter` and `PlayOutbox` (`lib/player/play-reporting.ts`) report what plays to `POST /playback/events`; what can't be sent waits in the page's IndexedDB, for the account it belongs to, and goes out when the server answers again. `features/player/offline-plays.tsx` adds what only this app knows: that the server is away, and who was signed in last on it (`known-listener.ts`, ids only), because a server that can't be reached can't say whose plays these are. `features/player/play-source.ts` says what music was started from. Signing out reports the play under way while the session still works, then forgets what's left; clearing the listening history forgets waiting plays as well.
 
 ## Downloads
 

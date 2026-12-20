@@ -26,6 +26,9 @@
     "lib/player/stream-recovery.ts",
     "lib/player/ended.ts",
     "lib/player/listening-reporter.ts",
+    "lib/player/play-outbox.ts",
+    "lib/player/play-reporting.ts",
+    "lib/player/play-diagnostics.ts",
     "lib/player/position.ts",
     "lib/player/spectrum.ts",
     "lib/player/lyrics.ts",
@@ -58,6 +61,7 @@
     "components/player/use-lyrics-prefs.ts",
     "lib/videos/videos.ts",
     "lib/videos/switch.ts",
+    "lib/videos/plays.ts",
     "components/player/use-playback-prefs.ts",
     "lib/discovery/discovery.ts",
     "lib/player/output-device.ts"

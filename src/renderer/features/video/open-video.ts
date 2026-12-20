@@ -7,6 +7,8 @@ import { toPlayerTrack } from "@/lib/library/track-mapping";
 import { openVideo } from "@/lib/videos/switch";
 import { playableLink, shouldAutoSwitch } from "@/lib/videos/videos";
 import { useAppPrefs } from "@/features/settings/app-prefs";
+import { playSource } from "@/features/player/play-source";
+import { currentPath } from "@/router";
 import { useEffect, useRef } from "react";
 import { usePlayerStore } from "@/stores/player-store";
 import { useUiStore } from "@/stores/ui-store";
@@ -79,7 +81,7 @@ export async function openTrackVideo(track: ApiTrack): Promise<void> {
       return;
     }
     const player = usePlayerStore.getState();
-    if (player.queue[player.index]?.track.id !== track.id) player.setQueue([toPlayerTrack(track)], 0, { autoplay: false, context: null });
+    if (player.queue[player.index]?.track.id !== track.id) player.setQueue([toPlayerTrack(track)], 0, { autoplay: false, context: null, source: playSource(null, currentPath()) });
     show(track.id, link);
   } catch (error) {
     toast.error(errorMessage(error, "Couldn’t open the video."));

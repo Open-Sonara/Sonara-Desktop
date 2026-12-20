@@ -11,6 +11,7 @@ import { AutoplayContinuation, RadioContinuation } from "@/features/player/conti
 import { DesktopIntegration } from "@/features/player/desktop-integration";
 import { AutoVideo } from "@/features/video/open-video";
 import { NowPlayingView } from "@/features/player/now-playing-view";
+import { OfflinePlays } from "@/features/player/offline-plays";
 import { PlayerBar } from "@/features/player/player-bar";
 import { useUiStore } from "@/stores/ui-store";
 import { Pages } from "./pages";
@@ -45,6 +46,7 @@ export function PlayerShell() {
       <PlayerBar />
       <NowPlayingView />
       <AudioEngine />
+      <OfflinePlays />
       <ConnectBridge />
       <QueueSync />
       <QueueFreshness />

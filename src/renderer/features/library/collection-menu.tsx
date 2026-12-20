@@ -125,7 +125,7 @@ export function CollectionMenuItems({ kit, collection }: { kit: MenuKit; collect
     <kit.Item key="play" className={menuItem} onSelect={() => void playCollection(kind, id, title)}>
       Play
     </kit.Item>,
-    <kit.Item key="shuffle" className={menuItem} onSelect={() => void playCollection(kind, id, title, true)}>
+    <kit.Item key="shuffle" className={menuItem} onSelect={() => void playCollection(kind, id, title, { shuffle: true })}>
       Shuffle play
     </kit.Item>,
     <CollectionQueueItems key="queue" kit={kit} collection={collection} />,

@@ -86,7 +86,7 @@ const session = {
   preferences: { theme: "dark", accent_color: null, streaming_quality: "original", custom_bitrate_kbps: null, preferences: {} },
   csrf_token: "csrf",
   session: { id: "55555555-5555-4555-8555-555555555555", expires_at: "2027-02-01T00:00:00Z" },
-  features: { offline_downloads: true, webhooks: false, single_sign_on: false, demo: null },
+  features: { offline_downloads: true, webhooks: false, single_sign_on: false, demo: null, playback_events: 2 },
 };
 
 const entry = (kind: string, id: string | null, title: string, subtitle: string | null, actions: string[] = ["play", "shuffle", "pin", "open"]) => ({
@@ -186,6 +186,18 @@ const LYRICS = {
 
 const VIDEO_PREFERENCES = { prefer_video: false, auto_acquire: "never", playlist_ids: [] as string[], artist_ids: [] as string[], quality: "auto" };
 
+export interface PlayReport {
+  client_event_id: string;
+  track_id: string;
+  played_ms: number;
+  final: boolean;
+  client?: string;
+  offline?: boolean;
+  source_kind?: string;
+  source_ref?: string;
+  late: boolean;
+}
+
 export interface FakeSonara {
   origin: string;
   /** Requests the server saw, as "METHOD /path" with whether they carried the session token. */
@@ -213,6 +225,8 @@ export interface FakeSonara {
   addPlay(trackId: string, minutesAgo: number): void;
   /** Whether the account keeps a listening history (PATCH /me). */
   historyEnabled(): boolean;
+  /** Plays as the player reported them, one by one or (`late`) together after they had waited. */
+  reports(): PlayReport[];
   close(): Promise<void>;
 }
 
@@ -255,6 +269,7 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
   let preferences = structuredClone(session.preferences);
   let videoPreferences = structuredClone(VIDEO_PREFERENCES);
   let historyEnabled = !options.historyOff;
+  const reports: PlayReport[] = [];
   let plays: { played_at: string; played_ms: number; completed: boolean; track: (typeof TRACKS)[number] }[] = [];
   const me = (asSam = false) => ({
     ...session,
@@ -590,7 +605,16 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
     if (path === "/api/v1/playback/queue") {
       return json(res, 200, { tracks: [], current_index: 0, position_ms: 0, shuffle: false, repeat_mode: "off", context: null, version: 1, updated_at: "2026-11-30T00:00:00Z" });
     }
-    if (path === "/api/v1/playback/events") return json(res, 200, { ok: true });
+    if (path === "/api/v1/playback/events") {
+      reports.push({ ...(JSON.parse(body || "{}") as PlayReport), late: false });
+      return json(res, 200, { recorded: true });
+    }
+    if (path === "/api/v1/playback/events/batch") {
+      const { events = [] } = JSON.parse(body || "{}") as { events?: PlayReport[] };
+      reports.push(...events.map((event) => ({ ...event, late: true })));
+      return json(res, 200, { results: events.map((event) => ({ client_event_id: event.client_event_id, recorded: true })) });
+    }
+    if (path === "/api/v1/playback/diagnostics") return json(res, 200, { recorded: true });
     if (path === "/api/v1/devices" && req.method === "POST") {
       const device = JSON.parse(body || "{}") as { name?: string; device_type?: string };
       return json(res, 201, { id: "66666666-6666-4666-8666-666666666666", name: device.name, device_type: device.device_type, client_name: null, client_version: null, quality_override: null, last_active_at: null, created_at: "2026-11-30T00:00:00Z", online: true, active: false });
@@ -636,6 +660,7 @@ export async function startFakeSonara(port = 0, options: FakeSonaraOptions = {})
       plays.push({ played_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(), played_ms: track.duration_ms, completed: true, track });
     },
     historyEnabled: () => historyEnabled,
+    reports: () => [...reports],
     close: () =>
       new Promise((done) => {
         server.closeAllConnections();

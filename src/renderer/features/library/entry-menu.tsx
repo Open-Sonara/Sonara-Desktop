@@ -8,6 +8,7 @@ import { errorMessage } from "@/lib/api/errors";
 import type { LibraryEntry, User } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/auth-provider";
 import { downloadKey, removeDownload, saveForOffline, useDownloads } from "@/features/offline/use-offline";
+import { FROM_LIBRARY } from "@/features/player/play-source";
 import { CollectionPlaylistSub, CollectionQueueItems, collectionFromEntry } from "./collection-menu";
 import { collectionTracks, entryRoute, playCollection } from "./collections";
 import { addDivider, moveEntry, removeFromLibrary, setPinned, useLibraryDialog } from "./library-actions";
@@ -55,14 +56,14 @@ export function EntryMenuItems({ kit, entry, folders, topLevel }: { kit: MenuKit
 
   if (route && can("play")) {
     items.push(
-      <kit.Item key="play" className={menuItem} onSelect={() => void playCollection(entry.kind, entry.id, entry.title)}>
+      <kit.Item key="play" className={menuItem} onSelect={() => void playCollection(entry.kind, entry.id, entry.title, { source: FROM_LIBRARY })}>
         Play
       </kit.Item>,
     );
   }
   if (route && can("shuffle")) {
     items.push(
-      <kit.Item key="shuffle" className={menuItem} onSelect={() => void playCollection(entry.kind, entry.id, entry.title, true)}>
+      <kit.Item key="shuffle" className={menuItem} onSelect={() => void playCollection(entry.kind, entry.id, entry.title, { shuffle: true, source: FROM_LIBRARY })}>
         Shuffle play
       </kit.Item>,
     );

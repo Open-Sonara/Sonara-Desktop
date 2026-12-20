@@ -214,6 +214,9 @@ import type {
   Paginated,
   PatchQueueRequest,
   PlaybackEventRequest,
+  PlaybackDiagnosticsRequest,
+  PlaybackEventBatchRequest,
+  PlaybackEventBatchResponse,
   PlaybackEventResponse,
   PlaybackQueue,
   Playlist,
@@ -653,8 +656,11 @@ export const inboxApi = {
 export const rewindApi = {
   periods: (tz?: string) => api.get<RewindPeriods>("/rewind/periods", { query: { tz } }),
   archive: () => api.get<ItemList<RewindArchiveItem>>("/rewind/archive"),
-  report: (period: string) => api.get<RewindReport>(`/rewind/${enc(period)}`),
-  regenerate: (period: string) => api.post<RewindReport>(`/rewind/${enc(period)}/regenerate`),
+  /** Phase 43: the stored Rewinds of one artist or genre. */
+  scopedArchive: () => api.get<ItemList<RewindArchiveItem>>("/rewind/archive", { query: { scoped: true } }),
+  /** `scope` (Phase 43): `artist:<id>` or `genre:<id>`; all listening without it. */
+  report: (period: string, scope?: string) => api.get<RewindReport>(`/rewind/${enc(period)}`, { query: { scope } }),
+  regenerate: (period: string, scope?: string) => api.post<RewindReport>(`/rewind/${enc(period)}/regenerate`, undefined, { query: { scope } }),
   playlists: (period: string) => api.get<RewindPlaylists>(`/rewind/${enc(period)}/playlists`),
   savePlaylist: (period: string, key: string, name?: string) =>
     api.post<{ playlist_id: string; name: string }>(`/rewind/${enc(period)}/playlists/${enc(key)}`, name ? { name } : {}),
@@ -713,6 +719,8 @@ export const videosApi = {
   unlink: (trackId: string, videoId: string) => api.delete<void>(`/tracks/${enc(trackId)}/videos/${enc(videoId)}`),
   review: () => api.get<{ items: { track_id: string; title: string; videos: VideoLink[] }[] }>("/videos/review"),
   get: (id: string) => api.get<Video>(`/videos/${enc(id)}`),
+  /** Phase 43: the video was watched for its `counts_after_ms`. Not counted with the history off or in a private session. */
+  played: (id: string) => api.post<{ counted: boolean }>(`/videos/${enc(id)}/plays`),
   download: (id: string) => api.post<{ job_id: string; state: string; created: boolean }>(`/videos/${enc(id)}/download`),
   scan: () => api.post<void>("/videos/scan"),
   summary: () => api.get<VideosSummary>("/videos"),
@@ -876,7 +884,8 @@ export const recommendationsApi = {
 };
 
 export const radioApi = {
-  track: (id: string, exclude: string[] = [], limit = 50) => api.get<{ tracks: ApiTrack[] }>(`/radio/track/${enc(id)}`, { query: { limit, exclude } }),
+  /** `purpose` (Phase 43): `autoplay` goes on after a queue, `related` is a list to look at; Insights tells them apart. */
+  track: (id: string, exclude: string[] = [], limit = 50, purpose?: "autoplay" | "related") => api.get<{ tracks: ApiTrack[] }>(`/radio/track/${enc(id)}`, { query: { limit, exclude, purpose } }),
   artist: (id: string, exclude: string[] = [], limit = 50) => api.get<{ tracks: ApiTrack[] }>(`/radio/artist/${enc(id)}`, { query: { limit, exclude } }),
 };
 
@@ -950,11 +959,18 @@ export const playbackApi = {
   /** Listening reports are best-effort: a 401 here never redirects. */
   event: (body: PlaybackEventRequest, options?: { keepalive?: boolean }) =>
     api.post<PlaybackEventResponse>("/playback/events", body, { ...options, skipAuthRedirect: true }),
+  /** Plays that waited on this device (Phase 43). */
+  events: (body: PlaybackEventBatchRequest) =>
+    api.post<PlaybackEventBatchResponse>("/playback/events/batch", body, { skipAuthRedirect: true }),
+  diagnostics: (body: PlaybackDiagnosticsRequest, options?: { keepalive?: boolean }) =>
+    api.post<{ recorded: boolean }>("/playback/diagnostics", body, { ...options, skipAuthRedirect: true }),
 };
 
 /** Devices and Sonara Connect (the live socket is in lib/connect). */
 export const devicesApi = {
   list: () => api.get<ItemList<Device>>("/devices"),
+  /** Phase 43: with the ones past the 50 listed (`hidden`). */
+  listAll: () => api.get<ItemList<Device>>("/devices", { query: { include_hidden: true } }),
   create: (body: DeviceCreateRequest) => api.post<Device>("/devices", body),
   update: (id: string, body: DeviceUpdateRequest) => api.patch<Device>(`/devices/${enc(id)}`, body),
   remove: (id: string) => api.delete<void>(`/devices/${enc(id)}`),

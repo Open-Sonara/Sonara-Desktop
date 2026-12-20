@@ -5,6 +5,7 @@ import { Page } from "@/components/page";
 import { Button, EmptyState, IconButton, PageTitle } from "@/components/ui";
 import { desktop } from "@/desktop/api";
 import { removeDownload, useDownloads } from "@/features/offline/use-offline";
+import { FROM_LIBRARY } from "@/features/player/play-source";
 import { collectionBytes, OFFLINE_QUALITIES, savedCount, type OfflineCollection, type OfflineQuality } from "@/lib/offline/bookkeeping";
 import type { Track } from "@/lib/player/types";
 import { formatBytes } from "@/lib/utils/format";
@@ -31,7 +32,7 @@ export function DownloadsPage() {
     if (list.length === 0) return;
     const player = usePlayerStore.getState();
     if (shuffle !== player.shuffle) player.toggleShuffle();
-    player.setQueue(list, shuffle ? Math.floor(Math.random() * list.length) : 0, { autoplay: true, context: { type: c.kind, id: c.id } });
+    player.setQueue(list, shuffle ? Math.floor(Math.random() * list.length) : 0, { autoplay: true, context: { type: c.kind, id: c.id }, source: FROM_LIBRARY });
   };
 
   return (
