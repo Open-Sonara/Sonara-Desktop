@@ -4,6 +4,10 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-21
+
+The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
+
 ### Added
 - When a song's usual file can't be reached (its storage location is down), the song carries on where it was with another version of the recording the server plays instead, on servers that do this (Sonara 1.8 and later). Before, it stopped with an error.
 - **Songs you play without your server count too:** plays wait on this computer while the server can't be reached, for up to 30 days, and are sent once it's back. They're only ever sent for the account that played them; signing out or clearing your listening history forgets them.
