@@ -77,6 +77,9 @@ export const PERMISSIONS = [
   "blend.use",
   // Phase 43 (Sonara Insights): make dashboards, reports, exports and shares (one's own numbers need only library.stream).
   "insights.use",
+  // Phase 44 (Sonara Visualizer): make, import and share presets, overlays, displays, lights (looking and one's own
+  // settings need only library.stream).
+  "visualizer.use",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -202,6 +205,8 @@ export interface SessionFeatures {
   demo?: DemoFeatures | null;
   /** Phase 43: what `POST /playback/events` understands: 2 = the optional fields, batches and diagnostics. */
   playback_events?: number;
+  /** Phase 44 (absent on older servers): Sonara Visualizer is on for this server and for you. */
+  visualizer?: boolean;
 }
 
 export interface SessionResponse {
@@ -1293,6 +1298,24 @@ export interface SettingsGroups extends AllSettings {
   storage_streaming: StorageStreamingSettings;
   /** Phase 39: Subsonic apps on /rest and the token sign-in (system.manage). */
   subsonic: SubsonicSettings;
+  /** Phase 44: Sonara Visualizer (system.manage). */
+  visualizer: VisualizerServerSettings;
+}
+
+/** Settings group `visualizer` (Phase 44, system.manage; docs/API.md "Visualizer"). */
+export interface VisualizerServerSettings {
+  /** Off: every `/visualizer` route but the settings answers 409 `visualizer_disabled`. */
+  enabled: boolean;
+  stored_analysis: boolean;
+  stored_analysis_cache_mb: number;
+  displays: boolean;
+  overlays: boolean;
+  external_streams: boolean;
+  max_hz: number;
+  lights_enabled: boolean;
+  usage_statistics: boolean;
+  max_presets: number;
+  max_images: number;
 }
 
 /** Settings group `subscriptions` (system.manage): the schedule new subscriptions start with. */
@@ -1800,6 +1823,8 @@ export interface AnalysisFeatures {
   error: string | null;
   analyzer_version: number;
   duration_ms: number | null;
+  /** How much of it was analyzed: less than `duration_ms` when the song is longer than the server analyzes. Missing before Sonara 1.16. */
+  covers_ms?: number | null;
   loudness_lufs: number | null;
   loudness_range_lu: number | null;
   peak_dbfs: number | null;
@@ -2282,6 +2307,8 @@ export interface SearchExtras {
   /** Phase 43 (absent on older servers): your Insights dashboards and reports by name; a report's `kind` is its scope. */
   insights_dashboards?: { id: UUID; name: string }[];
   insights_reports?: { id: UUID; name: string; kind: string }[];
+  /** Phase 44 (absent on older servers): Visualizer presets you can use; `ref` names one everywhere ("builtin:aurora"). */
+  visualizer_presets?: { ref: string; name: string; category: string; preview_url: string | null }[];
 }
 
 export interface SearchSuggestion {
@@ -3525,7 +3552,7 @@ export interface PublicProfile {
 
 export type PublicProfileUpdate = Partial<Omit<PublicProfile, "private_until" | "private_session">> & { private_minutes?: number };
 
-export type ApiScope = "playback:read" | "playback:write" | "library:read" | "library:write" | "playlists:read" | "playlists:write" | "statistics:read" | "downloads:read" | "downloads:write" | "imports:write" | "library:scan" | "inbox:write" | "flow:run";
+export type ApiScope = "playback:read" | "playback:write" | "library:read" | "library:write" | "playlists:read" | "playlists:write" | "statistics:read" | "downloads:read" | "downloads:write" | "imports:write" | "library:scan" | "inbox:write" | "flow:run" | "visualizer:read";
 
 export interface ApiKey {
   id: string;
@@ -3738,8 +3765,11 @@ export interface VideoSettings {
 // ---------------------------------------------------------------------------
 // Phase 17: workspace and library sidebar
 
-/** `blend` (Phase 42): a Blend you're in; everyone in it has it in their library. */
-export type LibraryKind = "liked" | "playlist" | "smart_playlist" | "blend" | "folder" | "album" | "artist" | "genre" | "page" | "divider";
+/**
+ * `blend` (Phase 42): a Blend you're in; everyone in it has it in their library. `visualizer` (Phase 44): a preset you
+ * pinned (`key` "visualizer:<ref>"; `id` is null for one that comes with Sonara).
+ */
+export type LibraryKind = "liked" | "playlist" | "smart_playlist" | "blend" | "folder" | "album" | "artist" | "genre" | "page" | "divider" | "visualizer";
 export type LibraryFilter = "all" | "playlists" | "albums" | "artists" | "genres" | "folders" | "smart" | "downloads";
 export type LibrarySort = "custom" | "recent_played" | "recent_added" | "alphabetical" | "creator" | "most_played";
 export type LibraryAction = "play" | "shuffle" | "pin" | "unpin" | "rename" | "edit" | "move" | "share" | "duplicate" | "remove" | "delete" | "open";
@@ -4159,6 +4189,8 @@ export type ComponentCapability =
   | "playback.control"
   | "track.waveform"
   | "audio.spectrum"
+  /** Phase 44: levels, bands, waveform and beats, for components of target `visualizer`. */
+  | "audio.analysis"
   | "navigate"
   | "module.actions"
   | "storage";
@@ -4206,7 +4238,7 @@ export interface ModuleAssets {
   error: string | null;
   /** The `base_url` they come from, "module" (from the module itself) or null (no files declared). */
   source: string | null;
-  /** Whether `ui:custom_code` is granted. */
+  /** Whether a permission that needs them is granted: `ui:custom_code`, or `visualizer:extend` for presets. */
   allowed: boolean;
 }
 
@@ -4940,6 +4972,10 @@ export interface ThemeComponents {
     background: "none" | "artwork_blur" | "glow";
     artwork_component: string | null;
     visualizer: string | null;
+    /** Phase 44: what the Visualizer begins with until the person chose something ("builtin:aurora" or a template's id). */
+    visualizer_preset: string | null;
+    visualizer_palette: "preset" | "artwork" | "theme" | null;
+    visualizer_transition: string | null;
   };
   sidebar: { style: "solid" | "transparent" | "glass"; active: "pill" | "bar" | "tint"; icons: boolean };
   cards: {
@@ -5140,13 +5176,21 @@ export interface TemplateApplyResult {
   report_id?: string;
   design_id?: string;
   review?: Record<string, unknown>;
+  /** Phase 44: `visualizer_preset`. `lost`: changes of yours that no longer fit the installed version, as paths. */
+  preset_id?: string;
+  preset_ref?: string;
+  lost?: string[];
 }
 
-/** `GET /tracks/{id}/waveform`: 160 loudness bars (0–255). */
+/**
+ * `GET /tracks/{id}/waveform`: 160 loudness bars (0–255) of the first `covers_ms` of the song: less than `duration_ms`
+ * when it's longer than the server analyzes. Before Sonara 1.16 `covers_ms` is missing and `duration_ms` was that length.
+ */
 export interface Waveform {
   bars: number[];
   count: number;
-  duration_ms: number;
+  duration_ms: number | null;
+  covers_ms?: number | null;
 }
 
 // ---------------------------------------------------------------------------

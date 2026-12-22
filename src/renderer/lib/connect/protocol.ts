@@ -1,5 +1,6 @@
 // Shared with the Sonara web app (web/src/lib/connect/protocol.ts); copied by scripts/sync-web.mjs. Change it there, then sync.
 import type { AppNotification, ConnectState, Device, RepeatModeApi } from "@/lib/api/types";
+import type { VizCommandMessage, VizCommandResult } from "@/lib/viz-app/commands";
 
 /** Sonara Connect wire protocol (docs/API.md, "Devices and Sonara Connect"). */
 
@@ -21,7 +22,9 @@ export type CommandAction = "play" | "pause" | "toggle" | "next" | "previous" | 
 export type ClientMessage =
   | { type: "ping" }
   | { type: "state"; state: ConnectState }
-  | { type: "command"; target: string; action: CommandAction; value?: number | boolean | RepeatModeApi | null };
+  | { type: "command"; target: string; action: CommandAction; value?: number | boolean | RepeatModeApi | null }
+  /** What became of a command for this device's Visualizer (Phase 44). */
+  | { type: "visualizer"; id: string; result: VizCommandResult };
 
 export interface Snapshot {
   devices: Device[];
@@ -35,12 +38,13 @@ export type ServerEvent =
   | { type: "active"; device_id: string | null }
   | { type: "state"; state: ConnectState }
   | { type: "command"; from: string; action: CommandAction; value: unknown }
+  | VizCommandMessage
   | { type: "transfer"; device_id: string; play: boolean; state: ConnectState | null }
   | { type: "error"; code: string; message: string }
   | { type: "notification"; notification: AppNotification; unread: number }
   | { type: "pong" };
 
-const EVENT_TYPES = new Set(["hello", "devices", "active", "state", "command", "transfer", "error", "notification", "pong"]);
+const EVENT_TYPES = new Set(["hello", "devices", "active", "state", "command", "visualizer", "transfer", "error", "notification", "pong"]);
 
 export function parseServerEvent(text: unknown): ServerEvent | null {
   if (typeof text !== "string") return null;
