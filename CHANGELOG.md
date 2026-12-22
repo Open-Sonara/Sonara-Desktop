@@ -4,6 +4,17 @@ All notable changes to Sonara Desktop. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-22
+
+The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
+
+### Changed
+- The player's shared parts are in step with Sonara 1.16.
+- On Sonara 1.16 and later, a workflow that tells this computer's Visualizer what to do hears straight away that the app doesn't show it (the Visualizer is on the website), instead of waiting for an answer that never comes.
+
+### Fixed
+- A song you start from its beginning counts as heard from the start. On a busy computer its play said it began a few milliseconds in.
+
 ## [0.10.0] - 2026-12-21
 
 The installers aren’t code-signed yet: if Windows SmartScreen says it protected your PC, select **More info**, then **Run anyway**. Installed copies update to this version by themselves.
